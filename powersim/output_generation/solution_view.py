@@ -266,7 +266,7 @@ def dataset_solution(dataset, split, sample):
     net, manifest, record = load_dataset_attempt(dataset, split, sample)
     bus_ids = manifest["bus_ids"]
     demand = record["gross_load_mw"]
-    renewable = [0.] * len(bus_ids)
+    renewable = list(manifest.get("retained_benchmark_fixed_injection_mw", [0.] * len(bus_ids)))
     for site, power in zip(manifest["installations"], record["renewable_mw"], strict=True):
         renewable[bus_ids.index(site["bus_id"])] += power
     return net, record["reference"], demand, renewable

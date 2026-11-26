@@ -7,6 +7,7 @@ from pathlib import Path
 from .core.config import BENCHMARKS, SimulationConfig
 from .core.solve import solve_reference
 from .instance_generation.data import DatasetConfig, generate_dataset, load_dataset_instance
+from .instance_generation.khazaei import DEFAULT_INSTANCES, KHAZAEI_BENCHMARKS, generate_khazaei_dataset
 from .instance_generation.network import make_case
 from .research.khazaei import FIT_CLASSIFIERS
 
@@ -61,6 +62,14 @@ def main(argv=None):
     data.add_argument("--branch-limit-scale", type=float, default=.9)
     data.add_argument("--workers", type=int, default=1, help="Independent OPF processes (default: 1)")
     data.add_argument("--config", help="JSON DatasetConfig overrides, including renewable conversion parameters")
+    active_data = commands.add_parser("khazaei-dataset", help="Generate or reuse Gaussian IEEE DC-OPF scenarios")
+    active_data.add_argument("directory", type=Path)
+    active_data.add_argument("--benchmark", choices=KHAZAEI_BENCHMARKS, default="case30")
+    active_data.add_argument("--instances", type=int, default=DEFAULT_INSTANCES,
+                             help=f"Total scenario draws across train and test (default: {DEFAULT_INSTANCES:,})")
+    active_data.add_argument("--seed", type=int, default=2026)
+    active_data.add_argument("--branch-limit-scale", type=float, default=1.)
+    active_data.add_argument("--workers", type=int, default=1, help="Independent OPF processes (default: 1)")
     train = commands.add_parser("train", help="Train baseline or configurable physics-guided DC network")
     train.add_argument("dataset")
     train.add_argument("output")
@@ -184,6 +193,16 @@ def main(argv=None):
             values.update(overrides)
         manifest = generate_dataset(args.directory, DatasetConfig.preset(args.preset, **values), workers=args.workers)
         print(json.dumps(manifest["splits"], indent=2))
+        return 0
+    if args.command == "khazaei-dataset":
+        try:
+            manifest = generate_khazaei_dataset(args.directory, benchmark=args.benchmark, instances=args.instances,
+                                                seed=args.seed, branch_limit_scale=args.branch_limit_scale,
+                                                workers=args.workers)
+        except ValueError as exc:
+            parser.error(str(exc))
+        print(json.dumps({split: {key: stats[key] for key in ("requested", "valid", "samples_with_active_branch")}
+                          for split, stats in manifest["splits"].items()}, indent=2))
         return 0
     if args.command == "train":
         from .solvers.gao_double_neural.ml import METHOD_WEIGHTS, TrainConfig, train_model

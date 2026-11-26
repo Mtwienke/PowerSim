@@ -271,9 +271,10 @@ checks feasibility; it does not certify optimality.
 ## Khazaei–Zhao active-set solvers
 
 The [Khazaei–Zhao implementation](docs/khazaei.md) ranks DC-OPF active sets
-with LDA, linear SVM, a neural classifier, or XGBoost. It can recover and
-audit a full dispatch or export just the binding constraints. Binding lines
-and transformers and the buses of binding generators appear in red.
+with LDA, linear SVM, a neural classifier, or XGBoost. Generate reusable
+Gaussian IEEE-grid scenarios with `powersim khazaei-dataset`, then recover and
+audit a full dispatch or plot just the binding constraints. The plot highlights
+binding lines, transformers, and the buses of binding generators in red.
 
 ## Protocol, configuration and limitations
 

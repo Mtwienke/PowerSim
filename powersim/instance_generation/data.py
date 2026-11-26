@@ -4,6 +4,7 @@ import gzip
 import json
 from itertools import islice
 from pathlib import Path
+from threading import local
 from time import perf_counter
 
 import numpy as np
@@ -120,13 +121,15 @@ def solar_capacity_factor(irradiance_wm2, config: RenewableConfig):
                    config.pv_performance_ratio, 0, 1)
 
 
+_reference_worker = local()
+
+
 def _init_reference_worker(config):
-    global _reference_worker
-    _reference_worker = NodalLoadWriter(make_case(config)), config
+    _reference_worker.state = NodalLoadWriter(make_case(config)), config
 
 
 def _solve_scenario(record):
-    writer, config = _reference_worker
+    writer, config = _reference_worker.state
     writer.apply(record["net_load_mw"])
     return record, solve_reference(writer.net, config)
 
@@ -238,15 +241,9 @@ def generate_dataset(directory, config: DatasetConfig | None = None, *, workers=
     buses = [int(b.split(":")[1]) for b in inputs["context"].bus_ids]
     nwind = config.renewable.installation_pairs
     manifest = {
-        "schema_version": "3.0", "configuration": asdict(config), "versions": package_versions(),
-        "model_id": inputs["context"].network_fingerprint,
-        "configuration_id": inputs["context"].configuration_id,
-        "source_provenance": net.get("source_provenance"),
+        **_dataset_manifest(net, inputs, relation, asdict(config), config.record_format),
         "nominal_gross_load_mw": nominal.tolist(),
         "retained_benchmark_fixed_injection_mw": np.broadcast_to(fixed_mw, nominal.shape).tolist(),
-        "record_format": config.record_format,
-        "bus_ids": list(inputs["context"].bus_ids), "generator_ids": [g.asset_id for g in gens],
-        "generators": [asdict(g) for g in gens], "branch_ids": relation.branch_ids,
         "installations": [{"bus_id": f"bus:{buses[int(site)]}", "kind": "wind" if i < nwind else "pv",
                            "capacity_fraction": (config.renewable.wind_capacity_fraction if i < nwind else
                                                  1-config.renewable.wind_capacity_fraction)/nwind}
@@ -278,32 +275,49 @@ def generate_dataset(directory, config: DatasetConfig | None = None, *, workers=
             results = (map_cases(_solve_scenario, scenarios) if config.sampling_policy == "attempts" else
                        _valid_results(scenarios, map_cases, count, cap, gens, relation))
             try:
-                stats = _write_split(directory, split, count, rate, stream, results,
-                                      arrays, nominal, gens, relation,
-                                      compute_sensitivities=(split == "train" or not config.training_sensitivities_only),
-                                      record_format=config.record_format)
+                stats = _write_split(directory, split, results, arrays, gens, relation,
+                                       compute_sensitivities=(split == "train" or not config.training_sensitivities_only),
+                                       record_format=config.record_format)
             except ValueError as exc:
                 write_json(directory / "generation_error.json", {"split": split, "diagnostic": str(exc),
                            "sampling_policy": config.sampling_policy, "attempt_cap": cap})
                 raise
             stats.update(target_valid_cases=count if config.sampling_policy == "valid" else None,
                          attempt_cap=cap, renewable_capacity_mw=capacity, actual_nameplate_fraction=actual,
-                          seed_entropy=stream.entropy, load_mean_factor=(
-                              config.demand_shift_mean_factor if split == "ood_demand" else config.load_mean_factor))
+                         seed_spawn_key=stream.spawn_key, nameplate_penetration=rate,
+                         seed_entropy=stream.entropy, load_mean_factor=(
+                             config.demand_shift_mean_factor if split == "ood_demand" else config.load_mean_factor))
             manifest["splits"][split] = stats
-    for name, values in (("x", arrays["train_x"]), ("y", arrays["train_y"])):
-        arrays[f"{name}_mean"] = values.mean(axis=0)
-        std = values.std(axis=0)
-        arrays[f"{name}_scale"] = np.where(std > 1e-6, std, 1.0)
-    arrays.update(m_g=relation.m_g, m_d=relation.m_d, branch_constant=relation.constant)
-    from pandapower.pypower.idx_brch import RATE_A
-    arrays["branch_limits_mw"] = net._ppc["branch"][:, RATE_A].real.copy()
-    np.savez_compressed(directory / "dataset.npz", **arrays)
+    _write_dataset_arrays(directory, arrays, net, relation)
     elapsed = perf_counter() - started
     manifest["execution"] = {"workers": workers, "wall_seconds": elapsed,
                              "attempts_per_second": sum(s["requested"] for s in manifest["splits"].values()) / elapsed}
     write_json(directory / "manifest.json", manifest)
     return manifest
+
+
+def _dataset_manifest(net, inputs, relation, configuration, record_format):
+    """Common dataset metadata used by replay and learning tools."""
+    context = inputs["context"]
+    return {
+        "schema_version": "3.0", "configuration": configuration, "versions": package_versions(),
+        "model_id": context.network_fingerprint, "configuration_id": context.configuration_id,
+        "source_provenance": net.get("source_provenance"), "record_format": record_format,
+        "bus_ids": list(context.bus_ids), "generator_ids": list(context.controllable_assets),
+        "generators": [asdict(g) for g in inputs["generators"]], "branch_ids": relation.branch_ids,
+    }
+
+
+def _write_dataset_arrays(directory, arrays, net, relation):
+    if len(arrays["train_x"]):
+        for name, values in (("x", arrays["train_x"]), ("y", arrays["train_y"])):
+            arrays[f"{name}_mean"] = values.mean(axis=0)
+            std = values.std(axis=0)
+            arrays[f"{name}_scale"] = np.where(std > 1e-6, std, 1.0)
+    arrays.update(m_g=relation.m_g, m_d=relation.m_d, branch_constant=relation.constant)
+    from pandapower.pypower.idx_brch import RATE_A
+    arrays["branch_limits_mw"] = net._ppc["branch"][:, RATE_A].real.copy()
+    np.savez_compressed(directory / "dataset.npz", **arrays)
 
 
 def split_record_file(directory, split, manifest):
@@ -339,8 +353,8 @@ def load_dataset_instance(directory, split="iid_test", sample=0) -> OPFInstance:
     return OPFInstance(net, config)
 
 
-def _write_split(directory, split, count, rate, stream, results, arrays, nominal, gens, relation, *,
-                 compute_sensitivities=True, record_format="jsonl"):
+def _write_split(directory, split, results, arrays, gens, relation, *,
+                 compute_sensitivities=True, record_format="jsonl", require_valid_train=True):
     x, y, lower, upper, active, flows, objectives, jacobians, jvalid, sample_ids = ([] for _ in range(10))
     failures = []
     attempted = 0
@@ -375,20 +389,20 @@ def _write_split(directory, split, count, rate, stream, results, arrays, nominal
                 failures.append({"scenario_id": scenario_id, "status": result.status,
                                  "diagnostics": result.diagnostics})
             records.write(json.dumps(record, allow_nan=False) + "\n")
-    if not x and split == "train":
+    if not x and split == "train" and require_valid_train:
         write_json(directory / "failed_generation.json", {"split": split, "failures": failures})
         raise ValueError("No valid training labels; inspect persisted failure records")
-    shape = {"x": (0, len(nominal)), "y": (0, len(gens)),
+    n_buses = relation.m_d.shape[1]
+    shape = {"x": (0, n_buses), "y": (0, len(gens)),
              "lower": (0, len(gens)), "upper": (0, len(gens)),
              "active_branch": (0, len(relation.branch_ids)),
              "flows": (0, len(relation.branch_ids)),
-             "jacobian": (0, len(gens), len(nominal))}
+             "jacobian": (0, len(gens), n_buses)}
     for key, value in {"x": x, "y": y, "lower": lower, "upper": upper, "active_branch": active,
                        "flows": flows, "objective": objectives, "jacobian": jacobians,
                        "jacobian_valid": jvalid, "scenario_ids": sample_ids}.items():
         arrays[f"{split}_{key}"] = np.asarray(value) if len(value) else np.empty(shape.get(key, (0,)))
     return {"requested": attempted, "valid": len(x), "failures": failures,
-            "seed_spawn_key": stream.spawn_key, "nameplate_penetration": rate,
             "active_generator_fraction": float(np.mean(np.asarray(lower) | np.asarray(upper))) if x else None,
             "active_branch_fraction": float(np.mean(active)) if x else None,
             "samples_with_active_branch": int(np.any(active, axis=1).sum()) if x else 0,

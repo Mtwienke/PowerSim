@@ -92,12 +92,10 @@ def generate_fgsm_dataset(dataset, model_path, output, *, split="iid_test", epsi
     # Reuse the independently validated reference-label writer; old y is not
     # passed to it and cannot silently become a physical label at new x.
     with ordered_pool(workers, _init_reference_worker, (simulation,)) as map_cases:
-        stats = _write_split(output, attack_split, len(records), manifest["splits"][split]["nameplate_penetration"],
-                             np.random.SeedSequence(0),
-                             map_cases(_solve_scenario, records), attack_arrays,
-                              np.asarray(manifest["nominal_gross_load_mw"]), gens, relation,
-                              compute_sensitivities=not manifest["configuration"].get("training_sensitivities_only", False),
-                              record_format=manifest.get("record_format", "jsonl"))
+        stats = _write_split(output, attack_split, map_cases(_solve_scenario, records), attack_arrays, gens, relation,
+                               compute_sensitivities=not manifest["configuration"].get("training_sensitivities_only", False),
+                               record_format=manifest.get("record_format", "jsonl"))
+    stats.update(seed_spawn_key=(), nameplate_penetration=manifest["splits"][split]["nameplate_penetration"])
     original_lookup = {record["scenario_id"]: i for i, record in enumerate(records)}
     valid_rows = [original_lookup[str(sid)] for sid in attack_arrays[f"{attack_split}_scenario_ids"]]
     attack_arrays[f"{attack_split}_original_y"] = original_y[valid_rows]

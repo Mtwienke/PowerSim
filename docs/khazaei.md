@@ -2,8 +2,9 @@
 
 This implementation follows Sections II–IV of Hossein Khazaei and Yue Zhao,
 *Physics-Aware Fast Learning and Inference for Predicting Active Set of DC-OPF*.
-It uses existing PowerSim DC datasets and instances. It does not reproduce the
-paper's IEEE-162-dtc network, 37 renewable placements, or the 55,276-sample run.
+It uses the same dataset and instance formats as the other PowerSim solvers.
+The Gaussian scenario generator adapts the paper's IEEE-162-dtc experiment to
+the bundled IEEE grids.
 
 ## Code layout
 
@@ -16,11 +17,38 @@ dispatch recovery in [`solvers/khazaei/`](../powersim/solvers/khazaei/).
 classifier. [`output_generation/active_set_report.py`](../powersim/output_generation/active_set_report.py)
 evaluates saved models on the same held-out cases.
 
+## Generate scenarios
+
+```sh
+# Paper-scale count on IEEE-30: 44,220 training and 11,056 held-out draws.
+powersim khazaei-dataset artifacts/khazaei-ieee30 --workers 4
+# Smaller congestion study with the same sampling assumptions.
+powersim khazaei-dataset artifacts/khazaei-stress --benchmark case30 \
+  --instances 500 --seed 2026 --branch-limit-scale .6
+```
+
+Choose `case14`, `case30`, `case57`, `case118`, or `case300` with `--benchmark`.
+The default is `case30` with the original branch limits. The generator uses
+independent, unclipped Gaussian draws: gross bus demand has a 6% coefficient
+of variation around the benchmark load; renewable output has a 30% coefficient
+of variation. Six equally weighted sites have total mean output equal to 50%
+of nominal gross demand (94.6 MW on IEEE‑30). IEEE‑30 uses PowerSim bus indices
+7, 13, 18, 20, 23, and 29. Other grids use six reproducibly selected buses without
+conventional generators. Any fixed benchmark injections are retained separately.
+These siting and allocation choices adapt the paper's 37-producer setup.
+
+`--instances` counts scenario draws across `train` and `iid_test` (80/20, with
+test rounded up). Compressed records preserve all draws and any failed numerical
+references. `dataset.npz` contains only valid labels; it does not compute KKT
+sensitivities. Repeating the command in the same directory with the same
+benchmark, count, seed, and branch limits reuses the saved files after checking
+their hashes. Use a different directory to change those settings.
+
 ## Train, compare, and plot
 
 ```sh
 pip install -e '.[khazaei]'
-powersim dataset artifacts/khazaei-data --preset smoke
+powersim khazaei-dataset artifacts/khazaei-data --instances 128 --branch-limit-scale .6
 powersim khazaei-train artifacts/khazaei-data artifacts/khazaei-lda --algorithm lda
 powersim khazaei-evaluate artifacts/khazaei-data artifacts/khazaei-lda/model.joblib --top-k 15
 powersim khazaei-predict artifacts/khazaei-data artifacts/khazaei-lda/model.joblib \
