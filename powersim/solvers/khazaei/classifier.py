@@ -1,5 +1,6 @@
 """Shared ranked-active-set model and artifact loading."""
 from dataclasses import dataclass
+from pathlib import Path
 
 import numpy as np
 
@@ -48,8 +49,24 @@ class ActiveSetClassifier:
         return tuple(self.classes[i] for i in self.rank([instance.net_load_mw], top_k)[0])
 
 
-def load_classifier(path) -> ActiveSetClassifier:
+def resolve_classifier_path(path, *, dataset=None) -> Path:
+    """Find a model file or training directory, optionally relative to a dataset."""
+    path = Path(path)
+    candidates = (path, Path(dataset) / path) if dataset is not None and not path.is_absolute() else (path,)
+    checked = []
+    for candidate in candidates:
+        model = candidate / "model.joblib" if candidate.is_dir() else candidate
+        if model.is_file():
+            return model
+        checked.append(str(model))
+    raise FileNotFoundError(f"Model not found (checked: {', '.join(checked)}). "
+                            "Run `powersim khazaei-train DATASET OUTPUT --algorithm ALGORITHM` "
+                            "and pass OUTPUT or OUTPUT/model.joblib.")
+
+
+def load_classifier(path, *, dataset=None) -> ActiveSetClassifier:
     """Load a PowerSim classifier from a trusted training run."""
+    path = resolve_classifier_path(path, dataset=dataset)
     import joblib
 
     classifier = joblib.load(path)

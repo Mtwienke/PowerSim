@@ -71,9 +71,16 @@ def test_train_predict_evaluate_and_plot_saved_case(tmp_path, capsys, monkeypatc
     pytest.importorskip("sklearn")
     from powersim.solvers.khazaei.classifier import load_classifier
 
+    monkeypatch.chdir(tmp_path)
     dataset = tmp_path / "data"
     generate_dataset(dataset, DatasetConfig(train_cases=32, validation_cases=2, test_cases=8))
-    trained = tmp_path / "lda"
+    with pytest.raises(SystemExit) as exc:
+        main(["khazaei-evaluate", str(dataset), "lda/model.joblib", "svm/model.joblib"])
+    assert exc.value.code == 2
+    diagnostic = capsys.readouterr().err
+    assert "Model not found" in diagnostic and "powersim khazaei-train" in diagnostic
+    assert str(dataset / "lda/model.joblib") in diagnostic
+    trained = dataset / "lda"
     assert main(["khazaei-train", str(dataset), str(trained)]) == 0
     training = json.loads(capsys.readouterr().out)
     assert training["retained_classes"] > 1
@@ -82,18 +89,18 @@ def test_train_predict_evaluate_and_plot_saved_case(tmp_path, capsys, monkeypatc
     report = json.loads(capsys.readouterr().out)
     assert list(report["top_k_accuracy"].values()) == sorted(report["top_k_accuracy"].values())
     assert report["top_k_accuracy"][str(min(15, training["retained_classes"]))] <= 1.
-    svm = tmp_path / "svm"
+    svm = dataset / "svm"
     assert main(["khazaei-train", str(dataset), str(svm), "--algorithm", "svm"]) == 0
     assert json.loads(capsys.readouterr().out)["retained_classes"] > 1
     svm_model = svm / "model.joblib"
-    assert main(["khazaei-evaluate", str(dataset), str(model), str(svm_model)]) == 0
+    assert main(["khazaei-evaluate", str(dataset), "lda/model.joblib", "svm"]) == 0
     comparison = json.loads(capsys.readouterr().out)
     assert comparison["labeled_samples"] == report["labeled_samples"]
     assert [(row["model"], row["algorithm"]) for row in comparison["models"]] == [
         (str(model), "lda"), (str(svm_model), "svm"),
     ]
     assert comparison["models"][0]["top_k_accuracy"] == report["top_k_accuracy"]
-    args = [str(dataset), str(model), "--split", "train", "--sample", "0"]
+    args = [str(dataset), "lda", "--split", "train", "--sample", "0"]
     instance = load_dataset_instance(dataset, "train", 0)
     classifier = load_classifier(model)
     solver = KhazaeiSolver(classifier, instance, top_k=training["retained_classes"])

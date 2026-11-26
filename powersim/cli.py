@@ -138,12 +138,14 @@ def main(argv=None):
     active_train.add_argument("--epochs", type=int, default=200, help="Maximum epochs for the neural classifier")
     active_evaluate = commands.add_parser("khazaei-evaluate", help="Compare held-out top-k accuracy of one or more classifiers")
     active_evaluate.add_argument("dataset", type=Path)
-    active_evaluate.add_argument("model", type=Path, nargs="+")
+    active_evaluate.add_argument("model", type=Path, nargs="+",
+                                 help="Model files or training directories (relative to cwd or the dataset)")
     active_evaluate.add_argument("--split", default="iid_test")
     active_evaluate.add_argument("--top-k", type=int, default=15)
     active_predict = commands.add_parser("khazaei-predict", help="Predict active sets and optionally recover DC dispatch")
     active_predict.add_argument("dataset", type=Path)
-    active_predict.add_argument("model", type=Path)
+    active_predict.add_argument("model", type=Path,
+                                help="Model file or training directory (relative to cwd or the dataset)")
     active_predict.add_argument("--split", default="iid_test")
     active_predict.add_argument("--sample", type=int, default=0, help="Original zero-based attempt number")
     active_predict.add_argument("--top-k", type=int, default=15)
@@ -257,17 +259,23 @@ def main(argv=None):
         from .output_generation.active_set_report import compare_classifiers, evaluate_classifier
         from .solvers.khazaei.classifier import load_classifier
 
-        if len(args.model) == 1:
-            report = evaluate_classifier(args.dataset, load_classifier(args.model[0]), split=args.split,
-                                         top_k=args.top_k)
-        else:
-            report = compare_classifiers(args.dataset, args.model, split=args.split, top_k=args.top_k)
+        try:
+            if len(args.model) == 1:
+                classifier = load_classifier(args.model[0], dataset=args.dataset)
+                report = evaluate_classifier(args.dataset, classifier, split=args.split, top_k=args.top_k)
+            else:
+                report = compare_classifiers(args.dataset, args.model, split=args.split, top_k=args.top_k)
+        except (FileNotFoundError, ValueError) as exc:
+            active_evaluate.error(str(exc))
         print(json.dumps(report, indent=2, allow_nan=False))
         return 0
     if args.command == "khazaei-predict":
         from .solvers.khazaei.classifier import load_classifier
 
-        classifier = load_classifier(args.model)
+        try:
+            classifier = load_classifier(args.model, dataset=args.dataset)
+        except (FileNotFoundError, ValueError) as exc:
+            active_predict.error(str(exc))
         instance = load_dataset_instance(args.dataset, args.split, args.sample)
         candidates = classifier.predict(instance, top_k=args.top_k)
         output = {

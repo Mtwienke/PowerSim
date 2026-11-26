@@ -6,7 +6,7 @@ import numpy as np
 
 from ..core.artifacts import artifact_hash
 from ..instance_generation.active_set_data import load_active_set_split
-from ..solvers.khazaei.classifier import ActiveSetClassifier, load_classifier
+from ..solvers.khazaei.classifier import ActiveSetClassifier, load_classifier, resolve_classifier_path
 
 
 def _score(classifier, loads, labels, top_k):
@@ -46,7 +46,7 @@ def evaluate_classifier(dataset, classifier: ActiveSetClassifier, *, split="iid_
 
 def compare_classifiers(dataset, model_paths, *, split="iid_test", top_k=15):
     """Combine scores for saved model artifacts in one report."""
-    paths = tuple(model_paths)
+    paths = tuple(resolve_classifier_path(path, dataset=dataset) for path in model_paths)
     if not paths:
         raise ValueError("Provide at least one model to compare")
     classifiers = tuple(load_classifier(path) for path in paths)

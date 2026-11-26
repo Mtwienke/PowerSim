@@ -55,8 +55,11 @@ powersim khazaei-predict artifacts/khazaei-data artifacts/khazaei-lda/model.jobl
   --split iid_test --sample 0 --top-k 15
 ```
 
-Use a new output directory for each model. Load `model.joblib` only from a
-trusted training run. For `--algorithm xgboost`, install
+Generating a dataset does not train models. Use a new output directory for
+each model. Evaluation and prediction accept the training directory or its
+`model.joblib` file. Relative paths are checked in the working directory first,
+then inside the dataset directory. Load models only from trusted training runs.
+For `--algorithm xgboost`, install
 `pip install -e '.[khazaei,khazaei-xgboost]'`. XGBoost's macOS wheel requires
 the OpenMP runtime (`brew install libomp`).
 
@@ -65,10 +68,10 @@ independently on the same split, and the report includes its top-*k* accuracy
 and batch ranking time.
 
 ```sh
-powersim khazaei-train artifacts/khazaei-data artifacts/khazaei-svm --algorithm svm
-powersim khazaei-evaluate artifacts/khazaei-data \
-  artifacts/khazaei-lda/model.joblib artifacts/khazaei-svm/model.joblib \
-  --split iid_test --top-k 15
+DATASET=artifacts/khazaei-ieee30
+powersim khazaei-train "$DATASET" "$DATASET/lda" --algorithm lda
+powersim khazaei-train "$DATASET" "$DATASET/svm" --algorithm svm
+powersim khazaei-evaluate "$DATASET" lda/model.joblib svm/model.joblib --top-k 15
 ```
 
 Use `--active-only` to skip dispatch recovery and the power-flow audit:
