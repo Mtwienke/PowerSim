@@ -16,18 +16,26 @@ from ..solvers.xgboost.model import fit as fit_xgboost
 
 FIT_CLASSIFIERS = {"lda": fit_lda, "svm": fit_svm, "nn": fit_nn, "xgboost": fit_xgboost}
 CLASS_LIMITS = {"svm": 134, "xgboost": 71}
+DEFAULT_EPOCHS = 200
 
 
-def train_classifier(dataset, output, *, algorithm="lda", max_classes=None, seed=2026, epochs=200):
-    """Fit on the train split only and store a locally trusted joblib artifact."""
-    import joblib
-
+def training_settings(algorithm, seed, max_classes=None, epochs=DEFAULT_EPOCHS):
     if algorithm not in FIT_CLASSIFIERS:
         raise ValueError(f"Unknown classifier: {algorithm}")
     if max_classes is not None and (type(max_classes) is not int or max_classes < 1):
         raise ValueError("max_classes must be a positive integer")
     if type(seed) is not int or not 0 <= seed < 2**32 or type(epochs) is not int or epochs < 1:
         raise ValueError("seed must be a 32-bit unsigned integer and epochs must be positive")
+    return {"algorithm": algorithm, "seed": seed,
+            "max_classes": max_classes if max_classes is not None else CLASS_LIMITS.get(algorithm),
+            "epochs": epochs if algorithm == "nn" else None}
+
+
+def train_classifier(dataset, output, *, algorithm="lda", max_classes=None, seed=2026, epochs=DEFAULT_EPOCHS):
+    """Fit on the train split only and store a locally trusted joblib artifact."""
+    import joblib
+
+    settings = training_settings(algorithm, seed, max_classes, epochs)
     dataset, output = Path(dataset), Path(output)
     if output.exists():
         raise FileExistsError(output)
@@ -35,8 +43,7 @@ def train_classifier(dataset, output, *, algorithm="lda", max_classes=None, seed
     if not labels:
         raise ValueError("No valid training labels")
     histogram = Counter(labels)
-    limit = max_classes if max_classes is not None else CLASS_LIMITS.get(algorithm)
-    classes = tuple(sorted(histogram, key=lambda label: (-histogram[label], label))[:limit])
+    classes = tuple(sorted(histogram, key=lambda label: (-histogram[label], label))[:settings["max_classes"]])
     ids = {label: i for i, label in enumerate(classes)}
     y = np.array([ids.get(label, -1) for label in labels])
     keep = y >= 0
@@ -51,8 +58,7 @@ def train_classifier(dataset, output, *, algorithm="lda", max_classes=None, seed
     output.mkdir(parents=True, exist_ok=False)
     joblib.dump(classifier, output / "model.joblib")
     report = {
-        "algorithm": algorithm, "model_id": classifier.model_id, "seed": seed, "max_classes": limit,
-        "epochs": epochs if algorithm == "nn" else None, "training_classes": len(histogram),
+        **settings, "model_id": classifier.model_id, "training_classes": len(histogram),
         "retained_classes": len(classes), "training_samples": len(labels),
         "retained_training_samples": int(keep.sum()), "fit_seconds": fit_seconds,
         "source_manifest_sha256": classifier.source_manifest_hash,

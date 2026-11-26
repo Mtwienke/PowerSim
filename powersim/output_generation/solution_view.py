@@ -7,7 +7,7 @@ import networkx as nx
 import plotly.graph_objects as go
 
 from ..core.active_set import ActiveSet
-from ..instance_generation.data import load_dataset_attempt
+from ..instance_generation.data import load_dataset_attempt, scenario_injections
 from ..instance_generation.network import generators, network_fingerprint, nodal_power, ordered_buses
 
 FLOW_TOL_MW = .0001
@@ -264,9 +264,4 @@ def solution_figure(net, result, *, demand=None, renewables=None, label=None):
 def dataset_solution(dataset, split, sample):
     """Read one originally attempted sample and its recorded reference; no re-solve."""
     net, manifest, record = load_dataset_attempt(dataset, split, sample)
-    bus_ids = manifest["bus_ids"]
-    demand = record["gross_load_mw"]
-    renewable = list(manifest.get("retained_benchmark_fixed_injection_mw", [0.] * len(bus_ids)))
-    for site, power in zip(manifest["installations"], record["renewable_mw"], strict=True):
-        renewable[bus_ids.index(site["bus_id"])] += power
-    return net, record["reference"], demand, renewable
+    return net, record["reference"], record["gross_load_mw"], scenario_injections(manifest, record)

@@ -1,6 +1,7 @@
 import streamlit as st
 import plotly.express as px
 from pathlib import Path
+import sys
 from powersim.core.config import BENCHMARKS, SimulationConfig
 from powersim.core.simulator import evaluate
 from powersim.core.solve import solve_reference
@@ -36,6 +37,24 @@ def evaluate_hybrid(net, config, predictor):
 
 
 st.set_page_config(page_title="PowerSim Research", layout="wide")
+if len(sys.argv) > 1 and sys.argv[1] == "--run":
+    if len(sys.argv) != 3:
+        st.error("Usage: streamlit run app.py -- --run RUN_DIRECTORY")
+        st.stop()
+    report = Path(sys.argv[2]) / "report.html"
+    try:
+        document = report.read_text(encoding="utf-8")
+    except OSError as exc:
+        st.error(f"Could not open the saved report: {exc}")
+        st.stop()
+    if hasattr(st, "iframe"):
+        st.iframe(document, height=900)
+    else:
+        from streamlit.components.v1 import html
+
+        html(document, height=900, scrolling=True)
+    st.stop()
+
 st.title("PowerSim · reproducible OPF research")
 st.caption("DC paper-inspired experiments; optional AC reference/evaluation. Research use only.")
 st.info("Simulation outputs are synthetic research results, not live utility measurements. Geographic proximity does not indicate service area or outage risk.")

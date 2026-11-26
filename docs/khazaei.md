@@ -17,6 +17,41 @@ dispatch recovery in [`solvers/khazaei/`](../powersim/solvers/khazaei/).
 classifier. [`output_generation/active_set_report.py`](../powersim/output_generation/active_set_report.py)
 evaluates saved models on the same held-out cases.
 
+## Run a comparison in one command
+
+```sh
+pip install -e '.[khazaei,khazaei-xgboost]'
+powersim IEEE30 lda svm xgboost
+streamlit run app.py -- --run artifacts/IEEE30_ldasvmxgboost
+```
+
+You can also open `artifacts/IEEE30_ldasvmxgboost/report.html` directly in a
+browser. The self-contained report includes held-out top-*k* metrics and
+interactive plots for the numerical reference and each model's top-ranked
+active set, all on one example. Reports also save `comparison.json`,
+`example.json`, `run.json`, and `models/<solver>/` for later inspection.
+
+The shortcut accepts any of `IEEE14`, `IEEE30`, `IEEE57`, `IEEE118`, or `IEEE300`
+and one or more of `lda`, `svm`, `nn`, and `xgboost`. On macOS XGBoost requires
+`libomp` (`brew install libomp`). For a quick run:
+
+```sh
+powersim IEEE14 lda --instances 128 --output artifacts/ieee14-quick
+```
+
+The default IEEE-30 dataset is `artifacts/khazaei-ieee30`. Use `--dataset PATH`
+to select a different saved dataset; unspecified scenario settings then come
+from its manifest. `--seed`, `--workers`, and `--branch-limit-scale` let you
+configure generation; `--top-k` and `--sample` control the report. The default
+example is the first valid held-out attempt, and `--sample` uses the original
+zero-based attempt number.
+
+Matching datasets and models are reused. The runner can also import compatible
+models already saved in `<dataset>/<solver>/`. Repeat the same command to
+reuse the report or continue after a failed stage; use a new `--output` to change
+the configuration. If a hard kill leaves a lock, confirm the PID recorded in
+it has stopped before removing that lock.
+
 ## Generate scenarios
 
 ```sh

@@ -14,7 +14,9 @@ from .data import (_dataset_manifest, _init_reference_worker, _solve_scenario,
                    _write_dataset_arrays, _write_split, split_record_file)
 from .network import build_dispatch_inputs, digest, make_case, nodal_power, ordered_buses
 
-KHAZAEI_BENCHMARKS = ("case14", "case30", "case57", "case118", "case300")
+KHAZAEI_BASES = {"IEEE14": "case14", "IEEE30": "case30", "IEEE57": "case57",
+                "IEEE118": "case118", "IEEE300": "case300"}
+KHAZAEI_BENCHMARKS = tuple(KHAZAEI_BASES.values())
 DEFAULT_INSTANCES = 55276
 PROFILE = "khazaei-gaussian-v1"
 LOAD_CV = .06

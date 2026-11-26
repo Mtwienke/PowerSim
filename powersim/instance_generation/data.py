@@ -325,24 +325,39 @@ def split_record_file(directory, split, manifest):
 
 
 def load_dataset_attempt(directory, split, sample):
-    """Read a saved network and one original attempt, including failed references."""
+    """Read a saved attempt by number, or the first valid reference if sample is None."""
     directory = Path(directory)
     manifest = json.loads((directory / "manifest.json").read_text())
-    if split not in manifest["splits"] or sample < 0:
+    if split not in manifest["splits"] or (sample is not None and sample < 0):
         raise ValueError("Unknown split or negative sample number")
     path = split_record_file(directory, split, manifest)
     opener = gzip.open if path.suffix == ".gz" else open
     with opener(path, "rt", encoding="utf-8") as records:
         for line in records:
             record = json.loads(line)
-            if record["number"] == sample:
+            if sample is None:
+                reference = record["reference"]
+                if reference["status"] == "ok" and reference["metrics"].get("feasible"):
+                    break
+            elif record["number"] == sample:
                 break
         else:
+            if sample is None:
+                raise ValueError(f"No valid numerical reference found in {split}")
             raise ValueError(f"Sample {sample} not found in {split}")
     net = pp.from_json(str(directory / "network.json"))
     if network_fingerprint(net) != manifest["model_id"]:
         raise ValueError("Saved source network does not match dataset identity")
     return net, manifest, record
+
+
+def scenario_injections(manifest, record):
+    """Expand a record's stochastic and fixed injections into bus order."""
+    bus_ids = manifest["bus_ids"]
+    injections = list(manifest.get("retained_benchmark_fixed_injection_mw", [0.] * len(bus_ids)))
+    for site, power in zip(manifest["installations"], record["renewable_mw"], strict=True):
+        injections[bus_ids.index(site["bus_id"])] += power
+    return injections
 
 
 def load_dataset_instance(directory, split="iid_test", sample=0) -> OPFInstance:

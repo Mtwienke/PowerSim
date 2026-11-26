@@ -24,10 +24,7 @@ def load_active_set_split(dataset, split):
             or not np.isfinite(flows).all()):
         raise ValueError(f"Incomplete or non-finite active-set labels for {split}")
     labels = [
-        ActiveSet(tuple(gid for gid, flag in zip(generator_ids, lo) if flag),
-                  tuple(gid for gid, flag in zip(generator_ids, hi) if flag),
-                  tuple(bid for bid, flag, flow in zip(branch_ids, ab, p) if flag and flow < 0),
-                  tuple(bid for bid, flag, flow in zip(branch_ids, ab, p) if flag and flow >= 0))
+        ActiveSet.from_masks(generator_ids, lo, hi, branch_ids, ab, p)
         for lo, hi, ab, p in zip(lower, upper, active, flows, strict=True)
     ]
     return manifest, x, labels

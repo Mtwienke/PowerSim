@@ -20,3 +20,12 @@ class ActiveSet:
 
     def to_dict(self) -> dict:
         return asdict(self)
+
+    @classmethod
+    def from_masks(cls, generator_ids, lower, upper, branch_ids, binding, flows):
+        return cls(
+            tuple(key for key, active in zip(generator_ids, lower, strict=True) if active),
+            tuple(key for key, active in zip(generator_ids, upper, strict=True) if active),
+            tuple(key for key, active, flow in zip(branch_ids, binding, flows, strict=True) if active and flow < 0),
+            tuple(key for key, active, flow in zip(branch_ids, binding, flows, strict=True) if active and flow >= 0),
+        )

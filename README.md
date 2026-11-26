@@ -276,6 +276,9 @@ Gaussian IEEE-grid scenarios with `powersim khazaei-dataset`, then recover and
 audit a full dispatch or plot just the binding constraints. The plot highlights
 binding lines, transformers, and the buses of binding generators in red.
 
+For the whole comparison workflow, run `powersim IEEE30 lda svm xgboost`.
+It saves a browser- and Streamlit-viewable report under `artifacts/IEEE30_ldasvmxgboost/`.
+
 ## Protocol, configuration and limitations
 
 See [docs/research.md](docs/research.md) for loss equations, normalization,

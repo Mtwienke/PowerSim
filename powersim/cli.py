@@ -3,13 +3,15 @@ import argparse
 from importlib import import_module
 import json
 from pathlib import Path
+import shlex
+import sys
 
 from .core.config import BENCHMARKS, SimulationConfig
 from .core.solve import solve_reference
 from .instance_generation.data import DatasetConfig, generate_dataset, load_dataset_instance
-from .instance_generation.khazaei import DEFAULT_INSTANCES, KHAZAEI_BENCHMARKS, generate_khazaei_dataset
+from .instance_generation.khazaei import DEFAULT_INSTANCES, KHAZAEI_BASES, KHAZAEI_BENCHMARKS, generate_khazaei_dataset
 from .instance_generation.network import make_case
-from .research.khazaei import FIT_CLASSIFIERS
+from .research.khazaei import DEFAULT_EPOCHS, FIT_CLASSIFIERS
 
 
 def _hidden_widths(value):
@@ -43,8 +45,23 @@ def _solver_callable(value):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(prog="powersim")
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and (argv[0].upper() in KHAZAEI_BASES or argv[0].lower().startswith(("ieee", "case"))):
+        argv.insert(0, "run")
+    parser = argparse.ArgumentParser(prog="powersim", epilog="Shortcut: powersim IEEE30 lda svm xgboost")
     commands = parser.add_subparsers(dest="command", required=True)
+    run = commands.add_parser("run", help="Generate, train, evaluate, and save a base/solver comparison")
+    run.add_argument("base", help=f"Choose from: {', '.join(KHAZAEI_BASES)}")
+    run.add_argument("solvers", metavar="solver", nargs="+", choices=FIT_CLASSIFIERS,
+                     help=f"One or more of: {', '.join(FIT_CLASSIFIERS)}")
+    run.add_argument("--dataset", type=Path, help="Use or create a dataset at this path")
+    run.add_argument("--output", type=Path, help="Run directory (default: artifacts/BASE_solvers)")
+    run.add_argument("--instances", type=int, help=f"Scenario draws (default: {DEFAULT_INSTANCES:,})")
+    run.add_argument("--seed", type=int, help="Scenario and training seed (default: 2026)")
+    run.add_argument("--branch-limit-scale", type=float, help="Branch limit multiplier (default: 1)")
+    run.add_argument("--workers", type=int, default=1, help="Parallel reference solver workers (default: 1)")
+    run.add_argument("--top-k", type=int, default=15)
+    run.add_argument("--sample", type=int, help="Original held-out attempt number (default: first valid reference)")
     solve = commands.add_parser("reference", help="Solve and validate numerical OPF")
     solve.add_argument("--physics", choices=["dc", "ac"], help="Physics for a bundled case (default: dc)")
     solve.add_argument("--benchmark", choices=BENCHMARKS, help="Bundled case (default: case30)")
@@ -135,7 +152,7 @@ def main(argv=None):
     active_train.add_argument("--algorithm", choices=FIT_CLASSIFIERS, default="lda")
     active_train.add_argument("--max-classes", type=int, help="Keep only the most frequent training classes")
     active_train.add_argument("--seed", type=int, default=2026)
-    active_train.add_argument("--epochs", type=int, default=200, help="Maximum epochs for the neural classifier")
+    active_train.add_argument("--epochs", type=int, default=DEFAULT_EPOCHS, help="Maximum epochs for the neural classifier")
     active_evaluate = commands.add_parser("khazaei-evaluate", help="Compare held-out top-k accuracy of one or more classifiers")
     active_evaluate.add_argument("dataset", type=Path)
     active_evaluate.add_argument("model", type=Path, nargs="+",
@@ -166,6 +183,20 @@ def main(argv=None):
     infer.add_argument("input", help="JSON file containing the ordered net_load_mw array")
     infer.add_argument("--production-log", required=True)
     args = parser.parse_args(argv)
+    if args.command == "run":
+        from .research.active_set_run import run_comparison
+
+        try:
+            output, reused = run_comparison(
+                args.base, args.solvers, output=args.output, dataset=args.dataset, instances=args.instances,
+                seed=args.seed, branch_limit_scale=args.branch_limit_scale, workers=args.workers, top_k=args.top_k,
+                sample=args.sample, progress=lambda message: print(message, file=sys.stderr, flush=True),
+            )
+        except (OSError, ValueError) as exc:
+            run.error(str(exc))
+        print(f"{'Reused' if reused else 'Saved'} report: {output / 'report.html'}")
+        print(f"Streamlit: streamlit run app.py -- --run {shlex.quote(str(output))}")
+        return 0
     if args.command == "reference":
         choices = {"physics_mode": args.physics, "benchmark": args.benchmark,
                    "branch_limit_scale": args.branch_limit_scale}
