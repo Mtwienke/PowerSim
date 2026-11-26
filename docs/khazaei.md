@@ -5,6 +5,17 @@ This implementation follows Sections II–IV of Hossein Khazaei and Yue Zhao,
 It uses existing PowerSim DC datasets and instances. It does not reproduce the
 paper's IEEE-162-dtc network, 37 renewable placements, or the 55,276-sample run.
 
+## Code layout
+
+Each classifier has its own directory in `powersim/solvers/`:
+[`lda`](../powersim/solvers/lda/), [`svm`](../powersim/solvers/svm/),
+[`active_set_nn`](../powersim/solvers/active_set_nn/), and
+[`xgboost`](../powersim/solvers/xgboost/). They use the same model artifact and
+dispatch recovery in [`solvers/khazaei/`](../powersim/solvers/khazaei/).
+[`research/khazaei.py`](../powersim/research/khazaei.py) selects and trains a
+classifier. [`output_generation/active_set_report.py`](../powersim/output_generation/active_set_report.py)
+evaluates saved models on the same held-out cases.
+
 ## Train, compare, and plot
 
 ```sh
@@ -20,6 +31,17 @@ Use a new output directory for each model. Load `model.joblib` only from a
 trusted training run. For `--algorithm xgboost`, install
 `pip install -e '.[khazaei,khazaei-xgboost]'`. XGBoost's macOS wheel requires
 the OpenMP runtime (`brew install libomp`).
+
+Pass several saved models to get one comparison report. Each model is evaluated
+independently on the same split, and the report includes its top-*k* accuracy
+and batch ranking time.
+
+```sh
+powersim khazaei-train artifacts/khazaei-data artifacts/khazaei-svm --algorithm svm
+powersim khazaei-evaluate artifacts/khazaei-data \
+  artifacts/khazaei-lda/model.joblib artifacts/khazaei-svm/model.joblib \
+  --split iid_test --top-k 15
+```
 
 Use `--active-only` to skip dispatch recovery and the power-flow audit:
 

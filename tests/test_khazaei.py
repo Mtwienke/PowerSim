@@ -82,6 +82,17 @@ def test_train_predict_evaluate_and_plot_saved_case(tmp_path, capsys, monkeypatc
     report = json.loads(capsys.readouterr().out)
     assert list(report["top_k_accuracy"].values()) == sorted(report["top_k_accuracy"].values())
     assert report["top_k_accuracy"][str(min(15, training["retained_classes"]))] <= 1.
+    svm = tmp_path / "svm"
+    assert main(["khazaei-train", str(dataset), str(svm), "--algorithm", "svm"]) == 0
+    assert json.loads(capsys.readouterr().out)["retained_classes"] > 1
+    svm_model = svm / "model.joblib"
+    assert main(["khazaei-evaluate", str(dataset), str(model), str(svm_model)]) == 0
+    comparison = json.loads(capsys.readouterr().out)
+    assert comparison["labeled_samples"] == report["labeled_samples"]
+    assert [(row["model"], row["algorithm"]) for row in comparison["models"]] == [
+        (str(model), "lda"), (str(svm_model), "svm"),
+    ]
+    assert comparison["models"][0]["top_k_accuracy"] == report["top_k_accuracy"]
     args = [str(dataset), str(model), "--split", "train", "--sample", "0"]
     instance = load_dataset_instance(dataset, "train", 0)
     classifier = load_classifier(model)

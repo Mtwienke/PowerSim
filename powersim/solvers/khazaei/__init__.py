@@ -1,1 +1,1 @@
-"""Khazaei–Zhao active-set classification and DC-OPF dispatch recovery."""
+"""Shared classifier artifacts and dispatch recovery for the Khazaei–Zhao method."""

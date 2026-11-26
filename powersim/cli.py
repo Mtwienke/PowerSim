@@ -8,7 +8,7 @@ from .core.config import BENCHMARKS, SimulationConfig
 from .core.solve import solve_reference
 from .instance_generation.data import DatasetConfig, generate_dataset, load_dataset_instance
 from .instance_generation.network import make_case
-from .solvers.khazaei.classifier import ALGORITHMS
+from .research.khazaei import FIT_CLASSIFIERS
 
 
 def _hidden_widths(value):
@@ -123,13 +123,13 @@ def main(argv=None):
     active_train = commands.add_parser("khazaei-train", help="Train a DC-OPF active-set classifier")
     active_train.add_argument("dataset", type=Path)
     active_train.add_argument("output", type=Path)
-    active_train.add_argument("--algorithm", choices=ALGORITHMS, default="lda")
+    active_train.add_argument("--algorithm", choices=FIT_CLASSIFIERS, default="lda")
     active_train.add_argument("--max-classes", type=int, help="Keep only the most frequent training classes")
     active_train.add_argument("--seed", type=int, default=2026)
     active_train.add_argument("--epochs", type=int, default=200, help="Maximum epochs for the neural classifier")
-    active_evaluate = commands.add_parser("khazaei-evaluate", help="Measure held-out top-k active-set accuracy")
+    active_evaluate = commands.add_parser("khazaei-evaluate", help="Compare held-out top-k accuracy of one or more classifiers")
     active_evaluate.add_argument("dataset", type=Path)
-    active_evaluate.add_argument("model", type=Path)
+    active_evaluate.add_argument("model", type=Path, nargs="+")
     active_evaluate.add_argument("--split", default="iid_test")
     active_evaluate.add_argument("--top-k", type=int, default=15)
     active_predict = commands.add_parser("khazaei-predict", help="Predict active sets and optionally recover DC dispatch")
@@ -228,16 +228,21 @@ def main(argv=None):
         print(json.dumps(report, indent=2))
         return 0
     if args.command == "khazaei-train":
-        from .solvers.khazaei.classifier import train_classifier
+        from .research.khazaei import train_classifier
 
         report = train_classifier(args.dataset, args.output, algorithm=args.algorithm, max_classes=args.max_classes,
                                   seed=args.seed, epochs=args.epochs)
         print(json.dumps(report, indent=2, allow_nan=False))
         return 0
     if args.command == "khazaei-evaluate":
-        from .solvers.khazaei.classifier import evaluate_classifier, load_classifier
+        from .output_generation.active_set_report import compare_classifiers, evaluate_classifier
+        from .solvers.khazaei.classifier import load_classifier
 
-        report = evaluate_classifier(args.dataset, load_classifier(args.model), split=args.split, top_k=args.top_k)
+        if len(args.model) == 1:
+            report = evaluate_classifier(args.dataset, load_classifier(args.model[0]), split=args.split,
+                                         top_k=args.top_k)
+        else:
+            report = compare_classifiers(args.dataset, args.model, split=args.split, top_k=args.top_k)
         print(json.dumps(report, indent=2, allow_nan=False))
         return 0
     if args.command == "khazaei-predict":
