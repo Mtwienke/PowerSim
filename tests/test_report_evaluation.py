@@ -5,8 +5,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from powersim.config import SimulationConfig
-from powersim.data import DatasetConfig, generate_dataset
+from powersim.core.config import SimulationConfig
+from powersim.instance_generation.data import DatasetConfig, generate_dataset
 from powersim.output_generation.report_evaluation import comparisons, main
 from powersim.output_generation.report_inputs import Inventory
 from powersim.output_generation.report_metrics import (Physics, accuracy_summary, change, gate_classification,

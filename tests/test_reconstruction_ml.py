@@ -8,7 +8,7 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
-from powersim.data import DatasetConfig, generate_dataset, load_dataset
+from powersim.instance_generation.data import DatasetConfig, generate_dataset, load_dataset
 from powersim.solvers.gao_double_neural.ml import (
     METHOD_WEIGHTS, Decoder, OPFNetwork, TrainConfig, artifact_hash, branch_flow_penalty,
     jacobian_losses, load_decoder, load_model, reconstruction_errors, supervised_loss,

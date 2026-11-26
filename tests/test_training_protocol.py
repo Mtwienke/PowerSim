@@ -10,7 +10,7 @@ import pytest
 torch = pytest.importorskip("torch")
 
 from powersim.cli import main
-from powersim.data import DatasetConfig, generate_dataset, load_dataset
+from powersim.instance_generation.data import DatasetConfig, generate_dataset, load_dataset
 from powersim.output_generation.metrics import accuracy
 from powersim.research.experiments import evaluate_model
 from powersim.research.pilot import PilotConfig, pilot_plan, run_pilot

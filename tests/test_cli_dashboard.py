@@ -8,8 +8,8 @@ from types import ModuleType
 import pytest
 
 from powersim.cli import main
-from powersim.contracts import DispatchDecision
-from powersim.data import DatasetConfig, generate_dataset
+from powersim.core.contracts import DispatchDecision
+from powersim.instance_generation.data import DatasetConfig, generate_dataset
 
 
 def test_reference_cli(capsys):

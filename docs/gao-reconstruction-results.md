@@ -319,10 +319,11 @@ To verify and independently regenerate descriptive analysis using the original
 source, choose a **new** output directory (the analyzer refuses overwrites):
 
 ```sh
-RUN=artifacts/archive/gao-reconstruction-full-20261119T133302Z
-OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 \
-  PYTHONPATH="$RUN/source" .venv/bin/python -B -m powersim.reproduction_analysis \
-  "$RUN" --output "$RUN/analysis-recheck"
+REPO="$PWD"
+RUN="$REPO/artifacts/archive/gao-reconstruction-full-20261119T133302Z"
+(cd "$RUN/source" && OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 \
+  "$REPO/.venv/bin/python" -B -m powersim.reproduction_analysis \
+  "$RUN" --output "$RUN/analysis-recheck")
 ```
 
 This command verifies saved outputs and frozen source; it does not rerun

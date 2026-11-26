@@ -1,9 +1,12 @@
 import pytest
 
-from controllers.my_dispatch import MyDispatchPolicy
-from powersim.contracts import DispatchDecision, DispatchFailure
-from powersim.simulator import build_dispatch_inputs, evaluate, make_case
-from powersim.config import SimulationConfig
+import pandapower as pp
+
+from powersim.core.config import SimulationConfig
+from powersim.core.contracts import DispatchDecision, DispatchFailure
+from powersim.core.simulator import evaluate
+from powersim.instance_generation.network import build_dispatch_inputs, make_case
+from powersim.solvers.heuristic import MyDispatchPolicy
 
 
 def policy_for(response):
@@ -56,12 +59,10 @@ def test_decision_rejects_missing_or_unexpected_generator_keys(setpoints) -> Non
 
 
 def test_solver_exception_is_reported_with_type_and_diagnostic(monkeypatch) -> None:
-    import powersim.solver as simulator
-
     def raise_solver_error(net, **kwargs) -> None:
         raise RuntimeError("controlled AC failure")
 
-    monkeypatch.setattr(simulator.pp, "runpp", raise_solver_error)
+    monkeypatch.setattr(pp, "runpp", raise_solver_error)
     net = make_case()
     inputs = build_dispatch_inputs(net)
     decision = DispatchDecision(active_power_mw={asset_id: 0.0 for asset_id in inputs["context"].controllable_assets})
@@ -74,16 +75,14 @@ def test_solver_exception_is_reported_with_type_and_diagnostic(monkeypatch) -> N
 
 
 def test_voltage_and_line_violations_mark_evaluation_infeasible(monkeypatch) -> None:
-    import powersim.solver as simulator
-
-    real_runpp = simulator.pp.runpp
+    real_runpp = pp.runpp
 
     def run_with_violations(net, **kwargs) -> None:
         real_runpp(net, **kwargs)
         net.res_bus.loc[:, "vm_pu"] = 1.2
         net.res_line.loc[:, "loading_percent"] = 150.0
 
-    monkeypatch.setattr(simulator.pp, "runpp", run_with_violations)
+    monkeypatch.setattr(pp, "runpp", run_with_violations)
 
     result = evaluate(make_case(), MyDispatchPolicy(), config=SimulationConfig(physics_mode="ac"))
 

@@ -7,11 +7,11 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
-from powersim.data import DatasetConfig, generate_dataset, load_dataset
+from powersim.core.results import BranchResult, SolveResult
+from powersim.instance_generation.data import DatasetConfig, generate_dataset, load_dataset
 from powersim.output_generation.metrics import accuracy
 from powersim.research.attacks import fgsm_inputs, generate_fgsm_dataset
 from powersim.research.experiments import _physical_summary, evaluate_model
-from powersim.solver import BranchResult, SolveResult
 from powersim.solvers.gao_double_neural.ml import TrainConfig, artifact_hash, train_decoder, train_model
 
 

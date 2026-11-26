@@ -2,15 +2,19 @@ from dataclasses import replace
 import json
 
 import numpy as np
+import pandapower as pp
 import pytest
 
-from powersim.config import SimulationConfig
-from powersim.contracts import DispatchDecision
-from powersim.data import (DatasetConfig, RenewableConfig, generate_dataset, load_dataset, load_dataset_instance,
-                           valid_label, wind_capacity_factor)
-from powersim.dc import dc_relation, reference_jacobian
-from powersim.network import apply_nodal_loads, build_dispatch_inputs, make_case, network_fingerprint, nodal_loads, observation
-from powersim.solver import evaluate_decision, solve_reference
+from powersim.core.config import SimulationConfig
+from powersim.core.contracts import DispatchDecision
+from powersim.core.dc import DCRelation, dc_relation, reference_jacobian
+from powersim.core.power_flow import evaluate_decision
+from powersim.core.results import SolveResult
+from powersim.core.solve import solve_reference
+from powersim.instance_generation.data import (DatasetConfig, RenewableConfig, generate_dataset, load_dataset,
+                                               load_dataset_instance, valid_label, wind_capacity_factor)
+from powersim.instance_generation.network import (apply_nodal_loads, build_dispatch_inputs, make_case,
+                                                  network_fingerprint, nodal_loads, observation)
 
 
 def test_defaults_and_validation():
@@ -25,7 +29,6 @@ def test_defaults_and_validation():
 
 @pytest.mark.parametrize("physics,opf,pf", [("dc", "rundcopp", "rundcpp"), ("ac", "runopp", "runpp")])
 def test_separate_routing(monkeypatch, physics, opf, pf):
-    import powersim.solver as module
     calls = []
     def stop(name):
         def called(net, **kwargs):
@@ -33,7 +36,7 @@ def test_separate_routing(monkeypatch, physics, opf, pf):
             raise RuntimeError("routing probe")
         return called
     for name in ("rundcopp", "rundcpp", "runopp", "runpp"):
-        monkeypatch.setattr(module.pp, name, stop(name))
+        monkeypatch.setattr(pp, name, stop(name))
     net = make_case()
     c = SimulationConfig(physics_mode=physics)
     solve_reference(net, c)
@@ -157,12 +160,11 @@ def test_transformer_pf_violation_respects_configured_limit():
 
 
 def test_invalid_converged_reference_is_not_a_label(monkeypatch):
-    import powersim.solver as module
-    real = module.pp.rundcopp
+    real = pp.rundcopp
     def corrupt(net, **kwargs):
         real(net, **kwargs)
         net.res_gen.at[0, "p_mw"] = float("nan")
-    monkeypatch.setattr(module.pp, "rundcopp", corrupt)
+    monkeypatch.setattr(pp, "rundcopp", corrupt)
     result = solve_reference(make_case())
     assert result.status == "failed"
     assert "Non-finite" in result.diagnostics[0]
@@ -170,7 +172,6 @@ def test_invalid_converged_reference_is_not_a_label(monkeypatch):
 
 @pytest.mark.parametrize("unsupported", ["impedance", "controllable_load"])
 def test_unsupported_devices_or_optimized_inputs_fail_explicitly(unsupported):
-    import pandapower as pp
     net = make_case()
     if unsupported == "impedance":
         pp.create_impedance(net, 0, 1, rft_pu=.01, xft_pu=.1, sn_mva=100)
@@ -183,7 +184,6 @@ def test_unsupported_devices_or_optimized_inputs_fail_explicitly(unsupported):
 
 def test_failed_samples_are_preserved_but_not_training_labels(tmp_path, monkeypatch):
     import powersim.instance_generation.data as module
-    from powersim.solver import SolveResult
     real = module.solve_reference
     calls = []
     def sometimes(net, config):
@@ -235,7 +235,6 @@ def test_active_generator_mask_and_kkt_row():
 
 
 def test_weakly_active_kkt_is_unavailable():
-    from powersim.dc import DCRelation
     relation = DCRelation(np.zeros((1, 2)), np.zeros((1, 2)), np.zeros(1), ("line:0",), 0)
     j, condition = reference_jacobian([.5, .5], relation, [True, False], [False, False], [False],
                                      generation=np.array([0, 1]), cost_linear=np.array([1, 0]))
@@ -293,7 +292,6 @@ def test_conversion_and_nett_load_no_double_count():
     config = RenewableConfig()
     np.testing.assert_allclose(wind_capacity_factor([0, 3, 12, 24, 25], config), [0, 0, 1, 1, 0])
     net = make_case()
-    import pandapower as pp
     pp.create_sgen(net, 3, p_mw=4)
     target = np.asarray(nodal_loads(net))
     apply_nodal_loads(net, target)

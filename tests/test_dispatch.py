@@ -1,5 +1,5 @@
-from controllers.my_dispatch import MyDispatchPolicy, choose_dispatch
-from powersim.contracts import DispatchContext, DispatchDecision, DispatchFailure, DispatchObservation, Generator
+from powersim.core.contracts import DispatchContext, DispatchDecision, DispatchFailure, DispatchObservation, Generator
+from powersim.solvers.heuristic import MyDispatchPolicy, choose_dispatch
 
 
 def observation(demand: float, renewable: float, generators: tuple[Generator, ...]) -> DispatchObservation:

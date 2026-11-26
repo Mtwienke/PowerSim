@@ -87,8 +87,11 @@ and log are preserved on failure. Stage outputs are hash-checked on resume:
 ```sh
 REPO="$PWD"
 RUN="$REPO/artifacts/clean-suite-YYYYMMDD"
-(cd "$RUN/source" && "$REPO/.venv/bin/python" -m powersim.clean_suite "$RUN" --workers 4 --resume)
+(cd "$RUN/source" && "$REPO/.venv/bin/python" -m powersim.research.clean_suite "$RUN" --workers 4 --resume)
 ```
+
+For a run frozen before the package reorganization, substitute
+`powersim.clean_suite` when invoking its frozen source.
 
 Resume only after the previous runner **and** its worker processes have
 stopped; it is stage-level, not epoch-level. If a hard kill leaves a lock, check

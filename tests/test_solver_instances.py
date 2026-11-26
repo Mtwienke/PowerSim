@@ -4,11 +4,11 @@ import json
 import pandapower as pp
 import pytest
 
-from powersim.config import SimulationConfig
-from powersim.contracts import DispatchDecision, DispatchFailure
-from powersim.network import make_case
-from powersim.problem import OPFInstance
-from powersim.solver import solve_reference
+from powersim.core.config import SimulationConfig
+from powersim.core.contracts import DispatchDecision, DispatchFailure
+from powersim.core.problem import OPFInstance
+from powersim.core.solve import solve_reference
+from powersim.instance_generation.network import make_case
 
 
 @pytest.fixture

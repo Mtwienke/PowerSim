@@ -4,14 +4,15 @@ import numpy as np
 import pytest
 
 from powersim.cli import main
-from powersim.config import SimulationConfig
-from powersim.contracts import DispatchDecision
-from powersim.data import DatasetConfig, generate_dataset
-from powersim.dc import dc_relation
+from powersim.core.config import SimulationConfig
+from powersim.core.contracts import DispatchDecision
+from powersim.core.dc import dc_relation
+from powersim.core.power_flow import evaluate_decision
+from powersim.core.solve import solve_reference
+from powersim.instance_generation.data import DatasetConfig, generate_dataset
 from powersim.instance_generation.german_case import germany_case_data
-from powersim.network import make_case, nodal_loads
-from powersim.solution_view import dataset_solution, solution_figure
-from powersim.solver import evaluate_decision, solve_reference
+from powersim.instance_generation.network import make_case, nodal_loads
+from powersim.output_generation.solution_view import dataset_solution, solution_figure
 
 
 def test_germany30_reference_and_provenance():

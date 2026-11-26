@@ -6,7 +6,7 @@ import pytest
 
 pytest.importorskip("torch")
 
-from powersim.data import package_versions
+from powersim.instance_generation.data import package_versions
 from powersim.research.reproduction import (
     METHODS, PROFILES, StageRunner, SuiteConfig, main, run_suite, suite_plan, verify_suite,
 )

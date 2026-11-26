@@ -18,7 +18,7 @@ report = ["torch>=2.6,<3", "matplotlib>=3.9,<4"]
 powersim = "powersim.cli:main"
 
 [tool.setuptools.packages.find]
-include = ["powersim*", "controllers*"]
+include = ["powersim*"]
 
 [tool.setuptools.package-data]
 "powersim.instance_generation" = ["benchmarks/*.json", "benchmarks/*.md"]
