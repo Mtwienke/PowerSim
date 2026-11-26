@@ -105,6 +105,7 @@ def test_active_set_only_highlights_lines_transformers_and_generator_buses(tmp_p
     assert list(buses.customdata) == ["bus:0"] and buses.marker.color == "#dc2626"
     assert "ext_grid:0 binding generation bound: lower" in buses.hovertext[0]
     assert not fig.layout.annotations
+    assert solution_figure(net, active.to_dict()).layout.title == fig.layout.title
     with pytest.raises(ValueError, match="unknown or out-of-service"):
         solution_figure(net, ActiveSet(branch_upper=["line:999"]))
     assert "no power flow shown" in solution_figure(net, ActiveSet()).layout.title.text

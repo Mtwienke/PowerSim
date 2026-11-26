@@ -213,6 +213,8 @@ def solution_figure(net, result, *, demand=None, renewables=None, label=None):
     """Plot an OPF/PF result or an ActiveSet without inferred flows or dispatch."""
     if isinstance(result, ActiveSet):
         result = {"active_set": result}
+    elif result.keys() & {"generator_lower", "generator_upper", "branch_lower", "branch_upper"}:
+        result = {"active_set": result}
     active = result.get("active_set")
     if isinstance(active, dict):
         active = ActiveSet(**active)

@@ -268,6 +268,13 @@ and losses come from the power-flow audit. Include those losses in your active
 power schedule: slack corrections above `0.0001 MW` fail the audit. The audit
 checks feasibility; it does not certify optimality.
 
+## Khazaei–Zhao active-set solvers
+
+The [Khazaei–Zhao implementation](docs/khazaei.md) ranks DC-OPF active sets
+with LDA, linear SVM, a neural classifier, or XGBoost. It can recover and
+audit a full dispatch or export just the binding constraints. Binding lines
+and transformers and the buses of binding generators appear in red.
+
 ## Protocol, configuration and limitations
 
 See [docs/research.md](docs/research.md) for loss equations, normalization,
