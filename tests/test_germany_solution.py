@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 
 from powersim.cli import main
+from powersim.core.active_set import ActiveSet
 from powersim.core.config import SimulationConfig
 from powersim.core.contracts import DispatchDecision
 from powersim.core.dc import dc_relation
@@ -90,3 +91,27 @@ def test_replay_german_renewables_once_and_export_offline(tmp_path, capsys):
     assert "ok:" in capsys.readouterr().out
     document = filename.read_text()
     assert "Plotly.newPlot" in document and "cdn.plot.ly" not in document[:500]
+
+
+def test_active_set_only_highlights_lines_transformers_and_generator_buses(tmp_path, monkeypatch):
+    net = make_case(SimulationConfig(benchmark="case14"))
+    active = ActiveSet(generator_lower=["ext_grid:0"], branch_lower=["line:0"], branch_upper=["trafo:0"])
+    fig = solution_figure(net, active)
+    edges = {trace.meta["asset_id"]: trace for trace in fig.data if trace.meta}
+    assert edges["line:0"].line.color == edges["trafo:0"].line.color == "#dc2626"
+    assert "Binding flow bound: lower" in edges["line:0"].hovertemplate
+    assert edges["line:1"].name == "Not in active set"
+    buses = next(trace for trace in fig.data if trace.name == "Used to the limit · generator")
+    assert list(buses.customdata) == ["bus:0"] and buses.marker.color == "#dc2626"
+    assert "ext_grid:0 binding generation bound: lower" in buses.hovertext[0]
+    assert not fig.layout.annotations
+    with pytest.raises(ValueError, match="unknown or out-of-service"):
+        solution_figure(net, ActiveSet(branch_upper=["line:999"]))
+    assert "no power flow shown" in solution_figure(net, ActiveSet()).layout.title.text
+
+    monkeypatch.setattr("powersim.cli.solve_reference", lambda *_: pytest.fail("Unexpected OPF"))
+    payload = tmp_path / "active.json"
+    payload.write_text(json.dumps(active.to_dict()))
+    output = tmp_path / "active.html"
+    assert main(["plot-solution", str(output), "--benchmark", "case14", "--active-set", str(payload)]) == 0
+    assert "Used to the limit" in output.read_text()

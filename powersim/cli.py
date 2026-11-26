@@ -119,7 +119,7 @@ def main(argv=None):
     evaluation.add_argument("--workers", type=int, default=1, help="Independent scenario processes (default: 1)")
     evaluation.add_argument("--prediction-format", choices=["jsonl", "jsonl.gz"], default="jsonl")
     evaluation.add_argument("--decoder-norm-sensitivity", action="store_true")
-    view = commands.add_parser("plot-solution", help="Export a solved grid graph as standalone interactive HTML")
+    view = commands.add_parser("plot-solution", help="Export a dispatch or active constraints as standalone HTML")
     view.add_argument("output", type=Path)
     view.add_argument("--benchmark", choices=BENCHMARKS, default="case30")
     view.add_argument("--physics", choices=["dc", "ac"], default="dc")
@@ -127,6 +127,7 @@ def main(argv=None):
     view.add_argument("--dataset", type=Path, help="Replay the saved reference instead of solving a new case")
     view.add_argument("--split", default="iid_test")
     view.add_argument("--sample", type=int, default=0, help="Original zero-based attempt number (not filtered row)")
+    view.add_argument("--active-set", type=Path, help="Plot binding asset IDs from JSON without solving")
     infer = commands.add_parser("infer", help="Online DC hybrid prediction; rejected cases logged separately")
     infer.add_argument("dataset", help="Source manifest/configuration (not held-out inputs)")
     infer.add_argument("model")
@@ -216,13 +217,21 @@ def main(argv=None):
         else:
             config = SimulationConfig(args.physics, args.benchmark, branch_limit_scale=args.branch_limit_scale)
             net = make_case(config)
-            result = solve_reference(net, config).to_dict()
+            result = {} if args.active_set else solve_reference(net, config).to_dict()
             demand = renewables = label = None
+        if args.active_set:
+            payload = json.loads(args.active_set.read_text())
+            if not isinstance(payload, dict):
+                parser.error("--active-set expects a JSON object of binding asset IDs")
+            result = payload if "active_set" in payload else {"active_set": payload}
+            if result["active_set"] is None:
+                parser.error("No active set in the supplied result")
         figure = solution_figure(net, result, demand=demand, renewables=renewables, label=label)
         with args.output.open("x", encoding="utf-8") as output:
             figure.write_html(output, include_plotlyjs=True)
-        print(f"{result['status']}: {args.output}")
-        return 0 if result["status"] == "ok" else 1
+        status = "ok" if args.active_set else result["status"]
+        print(f"{status}: {args.output}")
+        return 0 if status == "ok" else 1
     if args.command == "calibrate":
         from .solvers.gao_double_neural.ml import recalibrate_decoder
         report = recalibrate_decoder(args.dataset, args.model, args.decoder, args.output,

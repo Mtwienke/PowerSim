@@ -1,4 +1,4 @@
-"""Render a solved scenario from its stable bus/source/branch IDs, not map proximity."""
+"""Render a dispatch or binding constraint set using stable network asset IDs."""
 from html import escape
 import json
 import math
@@ -6,10 +6,13 @@ import math
 import networkx as nx
 import plotly.graph_objects as go
 
+from ..core.active_set import ActiveSet
 from ..instance_generation.data import load_dataset_attempt
 from ..instance_generation.network import generators, network_fingerprint, nodal_power, ordered_buses
 
 FLOW_TOL_MW = .0001
+AT_LIMIT = "Used to the limit"
+LIMIT_COLOR = "#dc2626"
 NODE_STYLES = {
     "Slack / external grid": ("#7c3aed", "diamond"),
     "Conventional source": ("#c2410c", "triangle-up"),
@@ -19,7 +22,9 @@ NODE_STYLES = {
 EDGE_STYLES = {
     "In service": "#3b82f6",
     "Near limit / active": "#d97706",
-    "Over limit": "#dc2626",
+    "Over limit": LIMIT_COLOR,
+    AT_LIMIT: LIMIT_COLOR,
+    "Not in active set": "#94a3b8",
     "Idle": "#94a3b8",
     "Unavailable / out of service": "#cbd5e1",
 }
@@ -60,7 +65,7 @@ def _branch_style(branch, in_service):
     return "In service", flow
 
 
-def _add_branches(fig, positions, specs, flows, physics_mode):
+def _add_branches(fig, positions, specs, flows, physics_mode, branch_bounds):
     max_flow = max((max(abs(b["p_from_mw"]), abs(b["p_to_mw"])) for b in flows.values()), default=0.)
     seen = set()
     groups = {}
@@ -79,7 +84,12 @@ def _add_branches(fig, positions, specs, flows, physics_mode):
             branch = flows.get(asset)
             label, flow = _branch_style(branch, in_service)
             width = 1 + 5*(flow/max_flow if max_flow else 0)
-            if branch is None:
+            if branch_bounds is not None and in_service:
+                bounds = branch_bounds.get(asset)
+                label = AT_LIMIT if bounds else "Not in active set"
+                width = 4 if bounds else 1
+                detail = f"Binding flow bound: {bounds}" if bounds else "No binding flow bound reported"
+            elif branch is None:
                 detail = "No solved flow available"
             else:
                 p, q = branch["p_from_mw"], branch["p_to_mw"]
@@ -115,14 +125,17 @@ def _add_branches(fig, positions, specs, flows, physics_mode):
             seen.add(label)
 
 
-def _add_buses(fig, net, buses, positions, result, demand, renewables):
+def _add_buses(fig, net, buses, positions, result, demand, renewables, sources_by_id, generator_bounds):
     by_bus = {bus: [] for bus in buses}
-    for g in generators(net):
+    for g in sources_by_id.values():
         by_bus[int(g.bus_id.split(":")[1])].append(g)
-    actual = result.get("generation_mw", {})
+    actual = result.get("generation_mw", {}) if generator_bounds is None else {}
     proposed = result.get("proposed_generation_mw") or {}
     slack = result.get("slack_adjustment_mw", {})
-    groups = {name: [] for name in NODE_STYLES}
+    styles = dict(NODE_STYLES)
+    if generator_bounds is not None:
+        styles[f"{AT_LIMIT} · generator"] = (LIMIT_COLOR, "circle")
+    groups = {name: [] for name in styles}
     co_located = []
     for i, bus in enumerate(buses):
         sources = by_bus[bus]
@@ -130,17 +143,23 @@ def _add_buses(fig, net, buses, positions, result, demand, renewables):
                        bool(net.gen.at[int(g.asset_id.split(":")[1]), "slack"]) for g in sources)
         role = ("Slack / external grid" if is_slack else "Conventional source" if sources else
                 "Fixed renewables" if renewables[i] > 0 else "Demand / other bus")
+        if generator_bounds is not None and any(g.asset_id in generator_bounds for g in sources):
+            role = f"{AT_LIMIT} · generator"
         name = escape(str(net.bus.at[bus, "name"]))
         text = [f"<b>Bus {bus}</b> · {name}", f"Gross demand: {demand[i]:,.2f} MW",
                 f"Fixed injection: {renewables[i]:,.2f} MW",
                 f"Net demand: {demand[i]-renewables[i]:,.2f} MW"]
-        vm = result.get("bus_voltage_pu")
+        vm = result.get("bus_voltage_pu") if generator_bounds is None else None
         if vm is not None:
             voltage = vm.get(f"bus:{bus}", vm.get(bus))
             if voltage is not None:
                 text.append(f"Voltage: {voltage:.4f} pu")
         for source in sources:
             asset = source.asset_id
+            if generator_bounds is not None:
+                if asset in generator_bounds:
+                    text.append(f"{asset} binding generation bound: {generator_bounds[asset]}")
+                continue
             actual_text = f"{actual[asset]:,.3f} MW" if asset in actual else "unavailable"
             line = f"{asset} realized: {actual_text}"
             if asset in proposed:
@@ -171,7 +190,7 @@ def _add_buses(fig, net, buses, positions, result, demand, renewables):
     for label, rows in groups.items():
         if not rows:
             continue
-        color, symbol = NODE_STYLES[label]
+        color, symbol = styles[label]
         fig.add_trace(go.Scatter(
             x=[positions[bus][0] for bus, _, _ in rows], y=[positions[bus][1] for bus, _, _ in rows],
             mode="markers+text", name=label, text=[str(bus) for bus, _, _ in rows],
@@ -181,8 +200,22 @@ def _add_buses(fig, net, buses, positions, result, demand, renewables):
                                                "symbol": symbol, "color": color, "line": {"color": "white", "width": 1}}))
 
 
+def _binding_bounds(lower, upper, available):
+    if (unknown := (set(lower) | set(upper)) - available):
+        raise ValueError(f"Active set contains unknown or out-of-service assets: {', '.join(sorted(unknown))}")
+    bounds = dict.fromkeys(lower, "lower")
+    for asset in upper:
+        bounds[asset] = "lower and upper" if asset in bounds else "upper"
+    return bounds
+
+
 def solution_figure(net, result, *, demand=None, renewables=None, label=None):
-    """Plot an OPF/PF result, preserving the chosen/raw distinction at the caller."""
+    """Plot an OPF/PF result or an ActiveSet without inferred flows or dispatch."""
+    if isinstance(result, ActiveSet):
+        result = {"active_set": result}
+    active = result.get("active_set")
+    if isinstance(active, dict):
+        active = ActiveSet(**active)
     if result.get("model_id") and result["model_id"] != network_fingerprint(net):
         raise ValueError("Solution topology does not match the network")
     buses = ordered_buses(net)
@@ -194,16 +227,27 @@ def solution_figure(net, result, *, demand=None, renewables=None, label=None):
         raise ValueError("Scenario graph requires one finite demand/injection per ordered bus")
     edges = tuple(_edge_specs(net, set(buses)))
     positions, layout = _positions(net, buses, edges)
-    flows = {b["asset_id"]: b for b in result.get("branches", [])}
+    sources = {g.asset_id: g for g in generators(net)}
+    branch_bounds, generator_bounds = None, None
+    if active is not None:
+        if not isinstance(active, ActiveSet):
+            raise TypeError("Expected an ActiveSet or a dictionary of binding asset IDs")
+        branch_bounds = _binding_bounds(active.branch_lower, active.branch_upper,
+                                        {asset for asset, _, _, _, in_service in edges if in_service})
+        generator_bounds = _binding_bounds(active.generator_lower, active.generator_upper, sources.keys())
+    flows = {} if active is not None else {b["asset_id"]: b for b in result.get("branches", [])}
     if set(flows) - {asset for asset, *_ in edges}:
         raise ValueError("Solution contains branches absent from the network")
     fig = go.Figure()
-    _add_branches(fig, positions, edges, flows, result.get("physics_mode"))
-    _add_buses(fig, net, buses, positions, result, demand, renewables)
+    _add_branches(fig, positions, edges, flows, result.get("physics_mode"), branch_bounds)
+    _add_buses(fig, net, buses, positions, result, demand, renewables, sources, generator_bounds)
     mode = result.get("physics_mode", "").upper()
     operation = result.get("operation", "").upper()
     feasibility = result.get("metrics", {}).get("feasible")
     status = "Feasible" if feasibility else "Not feasible" if feasibility is not None else "Solution unavailable"
+    if active is not None:
+        operation = "Active constraints"
+        status = "Binding constraints only · no power flow shown"
     provenance = net.get("source_provenance", {})
     attribution = f"<br>{escape(provenance['attribution'])} · {escape(provenance['license'])}" if provenance else ""
     title = f"{escape(label or str(net.name or 'Network solution'))} · {mode} {operation}".strip()
