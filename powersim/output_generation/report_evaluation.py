@@ -10,9 +10,9 @@ import numpy as np
 import pandas as pd
 from scipy.stats import t as student_t
 
-from ..instance_generation.data import write_json
+from ..core.artifacts import artifact_hash, read_json, write_json
 from ..instance_generation.network import digest
-from .report_inputs import Inventory, RUNS, load_gate, read_json, sha256
+from .report_inputs import Inventory, RUNS, load_gate
 from .report_metrics import (BALANCE_MW, BOUND_MW, accuracy_summary, change, errors, fraction,
                              gate_classification, gate_mask, physics_summary, ranking_metrics)
 from .report_runtime import benchmark, environment
@@ -490,7 +490,7 @@ def run_report(inventory, entries, output, *, references=(), fresh_runtime=False
         "schema_version": 1, "environment": environment(), "artifact_root": str(inventory.base),
         "source_revision": subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True,
                                           check=False, cwd=Path(__file__).resolve().parent).stdout.strip() or None,
-        "evaluator_sha256": {p.name: sha256(p) for p in sorted(Path(__file__).parent.glob("report_*.py"))},
+        "evaluator_sha256": {p.name: artifact_hash(p) for p in sorted(Path(__file__).parent.glob("report_*.py"))},
         "protocol": {"balance_tolerance_mw": BALANCE_MW, "generator_branch_tolerance_mw": BOUND_MW,
                      "accuracy_threshold_mw": [0.5, 1, 2], "positive_class": "unreliable",
                      "hybrid_curve": "descriptive validation-grid thresholds, not tuned on test labels",

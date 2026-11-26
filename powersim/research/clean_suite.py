@@ -15,15 +15,15 @@ import numpy as np
 from pandapower.pypower.idx_brch import RATE_A
 from scipy.optimize import linprog
 
+from ..core.artifacts import artifact_hash, package_versions, utc_timestamp, write_json, write_json_atomic
 from ..core.config import SimulationConfig
 from ..core.dc import dc_relation
 from ..core.solve import solve_reference
 from ..core.workers import ordered_pool, validate_workers
 from ..instance_generation.data import (DatasetConfig, RenewableConfig, _init_reference_worker, _scenarios,
-                                        _solve_scenario, package_versions, scenario_design, valid_label, write_json)
+                                        _solve_scenario, scenario_design, valid_label)
 from ..instance_generation.network import build_dispatch_inputs, make_case, nodal_loads
-from ..solvers.gao_double_neural.ml import artifact_hash
-from .reproduction import (METHODS, StageRunner, SuiteConfig, _configuration_file, _now, _save,
+from .reproduction import (METHODS, StageRunner, SuiteConfig, _configuration_file,
                            _summarize, decoder_configuration, suite_plan, training_configuration, verify_suite)
 
 
@@ -217,7 +217,7 @@ def _dataset_stage(runner, cfg, net, data_file):
         if not diagnostic.is_file():
             raise
         stage = runner.state["stages"][f"{net}--dataset"]
-        stage.update(status="unavailable", diagnostic=json.loads(diagnostic.read_text()), finished_utc=_now())
+        stage.update(status="unavailable", diagnostic=json.loads(diagnostic.read_text()), finished_utc=utc_timestamp())
         runner.save()
         return None
 
@@ -295,13 +295,13 @@ def run(output, cfg, *, resume=False):
             state = json.loads((root/"status.json").read_text())
         else:
             revision, dirty = _snapshot(root)
-            state = {"stages": {}, "started_utc": _now()}
+            state = {"stages": {}, "started_utc": utc_timestamp()}
             manifest = {"plan": planned, "source_revision": revision, "source_worktree_dirty": dirty,
                         "source_archive_sha256": artifact_hash(archive), "runner_sha256": artifact_hash(__file__),
                         "source_file_sha256": {str(path.relative_to(source)): artifact_hash(path)
                                                for path in sorted(source.rglob("*")) if path.is_file()},
                         "versions": package_versions(), "platform": platform.platform()}
-            _save(manifest_file, manifest)
+            write_json_atomic(manifest_file, manifest)
         (root/"logs").mkdir(exist_ok=True)
         state.update(status="running", runner_pid=os.getpid(), child_pid=None)
         state.pop("diagnostic", None)
@@ -329,7 +329,7 @@ def run(output, cfg, *, resume=False):
             if empty:
                 blockers[net] = "No validated independent preflight labels for " + ", ".join(empty)
                 runner.log(f"UNAVAILABLE {net}: {blockers[net]}")
-            _save(root/"preflight_summary.json", probes)
+            write_json_atomic(root/"preflight_summary.json", probes)
         state["unavailable"] = blockers
         runner.save()
         datasets = {}
@@ -348,7 +348,8 @@ def run(output, cfg, *, resume=False):
         _summarize(root, entries)
         verified = verify_suite(root, {"stages": {k: v for k, v in state["stages"].items() if v["status"] == "complete"}})
         state.update(status="complete_with_unavailable" if blockers else "complete", unavailable=blockers,
-                     verified_output_hashes=verified, completed_evaluations=len(entries), current_stage=None, finished_utc=_now())
+                     verified_output_hashes=verified, completed_evaluations=len(entries), current_stage=None,
+                     finished_utc=utc_timestamp())
         runner.save()
         runner.log(f"SUITE {state['status']}: {len(entries)} evaluations; {len(blockers)} benchmark(s) unavailable")
         return {"root": str(root), "status": state["status"], "evaluations": len(entries), "unavailable": blockers}

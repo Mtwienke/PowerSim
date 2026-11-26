@@ -5,24 +5,18 @@ behavior. Upstream code is not imported or executed. Only train/validation
 arrays are read; the paper/source conflicts remain explicit in the report.
 """
 import argparse
-import hashlib
 import json
 from pathlib import Path
 
 import numpy as np
 
-from ..instance_generation.data import package_versions, write_json
+from ..core.artifacts import artifact_hash, package_versions, write_json
 from ..solvers.gao_double_neural.sensitivity import example_sensitivity_mask, finite_jacobians
 
 
 SOURCE_REVISION = "e775ce3a24af0408aed9c02236abd862707cbae0"
 POWER_BASE_MW = 100.0
 _DATA_ARRAYS = {"x_mean", "x_scale", "y_mean", "y_scale", "m_g", "m_d", "branch_constant", "branch_limits_mw"}
-
-
-def _sha(path):
-    with Path(path).open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
 def sensitivity_policy_summary(jacobians, available):
@@ -88,7 +82,7 @@ def _model_snapshot(path, manifest, arrays):
     from ..solvers.gao_double_neural.ml import (dataset_identity, load_model, physical_jacobian,
                                                state_dict_hash, tensor, training_data_hash)
 
-    checksum = _sha(path)
+    checksum = artifact_hash(path)
     model, checkpoint = load_model(path)
     if (checkpoint["dataset_id"] != dataset_identity(manifest)
             or checkpoint["bus_ids"] != manifest["bus_ids"]
@@ -113,7 +107,7 @@ def _model_snapshot(path, manifest, arrays):
             "jacobian_reductions": jacobian_loss_snapshot(
                 np.concatenate(jacobians), arrays[f"{split}_jacobian"], arrays[f"{split}_jacobian_valid"]),
         }
-    if _sha(path) != checksum or state_dict_hash(model.state_dict()) != state_checksum:
+    if artifact_hash(path) != checksum or state_dict_hash(model.state_dict()) != state_checksum:
         raise ValueError("Saved model changed during the read-only audit")
     return {
         "path": str(Path(path).resolve()), "sha256": checksum, "epoch": checkpoint["epoch"],
@@ -129,7 +123,7 @@ def audit_preprocessing(dataset, output, *, model_paths=()):
         raise ValueError("Audit output already exists; use a new directory")
     if output.resolve().is_relative_to(dataset.resolve()):
         raise ValueError("Audit output must be separate from the input dataset")
-    checksums = {name: _sha(dataset/name) for name in ("manifest.json", "dataset.npz")}
+    checksums = {name: artifact_hash(dataset/name) for name in ("manifest.json", "dataset.npz")}
     manifest = json.loads((dataset/"manifest.json").read_text())
     simulation = manifest["configuration"]["simulation"]
     if simulation["benchmark"] != "case30" or simulation["physics_mode"] != "dc":
@@ -175,12 +169,12 @@ def audit_preprocessing(dataset, output, *, model_paths=()):
             "conventional_pmax_mw": conventional, "nominal_demand_mw": nominal, "candidates": candidates,
         },
         "models": [_model_snapshot(path, manifest, arrays) for path in model_paths],
-        "audit_source_sha256": _sha(__file__), "versions": package_versions(),
+        "audit_source_sha256": artifact_hash(__file__), "versions": package_versions(),
     }
     if model_paths:
         from ..solvers.gao_double_neural import ml
-        report["ml_source_sha256"] = _sha(ml.__file__)
-    if any(_sha(dataset/name) != checksum for name, checksum in checksums.items()):
+        report["ml_source_sha256"] = artifact_hash(ml.__file__)
+    if any(artifact_hash(dataset/name) != checksum for name, checksum in checksums.items()):
         raise ValueError("Input dataset changed during audit")
     output.mkdir(parents=True, exist_ok=False)
     write_json(output/"audit.json", report)

@@ -8,8 +8,7 @@ import json
 import math
 from pathlib import Path
 
-from ..instance_generation.data import write_json
-from ..solvers.gao_double_neural.ml import artifact_hash
+from ..core.artifacts import artifact_hash, write_json
 from .reproduction import METHODS, PROFILES, SPLITS, verify_suite
 
 

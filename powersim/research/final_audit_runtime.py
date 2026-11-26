@@ -9,12 +9,12 @@ from time import perf_counter
 import numpy as np
 import pandas as pd
 
+from ..core.artifacts import artifact_hash, read_json, write_json
 from ..core.config import SimulationConfig
 from ..core.solve import solve_reference
 from ..core.workers import ordered_pool, validate_workers
-from ..instance_generation.data import write_json
 from ..instance_generation.network import NodalLoadWriter, digest, network_fingerprint
-from ..output_generation.report_inputs import Inventory, read_json, sha256
+from ..output_generation.report_inputs import Inventory
 from ..output_generation.report_runtime import _row, environment
 from ..solvers.gao_double_neural.hybrid import HybridPredictor
 from ..solvers.gao_double_neural.ml import load_decoder, load_model, reconstruction_errors, tensor
@@ -126,7 +126,7 @@ def benchmark_suite(root, output, *, workers=4, repeats=2, limit=2000):
     (output/"runtime.partial.csv").rename(output/"runtime.csv")
     write_json(output/"runtime_environment.json", {
         **environment(), "workers": workers, "repeats": repeats, "limit": limit,
-        "implementation_sha256": sha256(Path(__file__)), "source_suite": str(root),
+        "implementation_sha256": artifact_hash(__file__), "source_suite": str(root),
         "warmup": "One operation of each type per worker; pool transport primed before timing",
         "wall_scope": "Timed read/decompression and contiguous preparation plus ordered dispatch and result transfer. "
                       "Loaded model/network, process startup, offline scoring, and result writing excluded.",

@@ -1,6 +1,5 @@
 """Opt-in, stage-resumable Gao training pilot on an unchanged existing dataset."""
 from dataclasses import asdict, dataclass
-from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
@@ -8,8 +7,9 @@ import time
 
 import numpy as np
 
-from ..instance_generation.data import load_dataset, package_versions, write_json
-from ..solvers.gao_double_neural.ml import (METHOD_WEIGHTS, TrainConfig, artifact_hash, dataset_identity,
+from ..core.artifacts import artifact_hash, package_versions, utc_timestamp, write_json_atomic
+from ..instance_generation.data import load_dataset
+from ..solvers.gao_double_neural.ml import (METHOD_WEIGHTS, TrainConfig, dataset_identity,
                                            train_model, training_data_hash)
 
 PACKAGE_ROOT = Path(__file__).resolve().parents[1]
@@ -81,16 +81,6 @@ def pilot_plan(dataset, config: PilotConfig | None = None):
     return json.loads(json.dumps(plan))
 
 
-def _now():
-    return datetime.now(timezone.utc).isoformat()
-
-
-def _save(path, value):
-    temporary = path.with_suffix(path.suffix + ".tmp")
-    write_json(temporary, value)
-    temporary.replace(path)
-
-
 def run_pilot(dataset, output, config: PilotConfig | None = None, *, resume=False):
     config = config or PilotConfig()
     plan = pilot_plan(dataset, config)
@@ -111,11 +101,11 @@ def run_pilot(dataset, output, config: PilotConfig | None = None, *, resume=Fals
                 raise ValueError("Pilot inputs, configuration, source or package versions changed; use a new output")
             state = json.loads(state_path.read_text())
         else:
-            _save(manifest_path, plan)
-            state = {"started_utc": _now(), "stages": {}}
-        state.update(status="running", updated_utc=_now(), current_stage=None)
+            write_json_atomic(manifest_path, plan)
+            state = {"started_utc": utc_timestamp(), "stages": {}}
+        state.update(status="running", updated_utc=utc_timestamp(), current_stage=None)
         state.pop("diagnostic", None)
-        _save(state_path, state)
+        write_json_atomic(state_path, state)
 
         def stage(name, epochs, learning_rate, method, parent=None):
             for file, checksum in plan["dataset_artifacts"].items():
@@ -141,11 +131,11 @@ def run_pilot(dataset, output, config: PilotConfig | None = None, *, resume=Fals
             while directory.exists():
                 attempt += 1
                 directory = output / "stages" / name / f"attempt-{attempt:03d}"
-            entry = {"status": "running", "attempt": attempt, "started_utc": _now(),
+            entry = {"status": "running", "attempt": attempt, "started_utc": utc_timestamp(),
                      "directory": str(directory.relative_to(output))}
             state["stages"][name] = entry
-            state.update(current_stage=name, updated_utc=_now())
-            _save(state_path, state)
+            state.update(current_stage=name, updated_utc=utc_timestamp())
+            write_json_atomic(state_path, state)
             started = time.perf_counter()
             train_model(dataset, directory, TrainConfig(
                 hidden=config.hidden, activation=config.activation, epochs=epochs,
@@ -153,10 +143,10 @@ def run_pilot(dataset, output, config: PilotConfig | None = None, *, resume=Fals
                 perturb_std_normalized=config.perturb_std_normalized,
                 checkpoint_selection=config.checkpoint_selection,
                 loss_weights=dict(METHOD_WEIGHTS[method])), initialize_from=parent)
-            entry.update(status="complete", finished_utc=_now(), seconds=time.perf_counter()-started,
+            entry.update(status="complete", finished_utc=utc_timestamp(), seconds=time.perf_counter()-started,
                          sha256={file: artifact_hash(directory / file) for file in required})
-            state.update(updated_utc=_now(), current_stage=None)
-            _save(state_path, state)
+            state.update(updated_utc=utc_timestamp(), current_stage=None)
+            write_json_atomic(state_path, state)
             return directory
 
         reports = []
@@ -179,18 +169,18 @@ def run_pilot(dataset, output, config: PilotConfig | None = None, *, resume=Fals
                         "training_accuracy": report["training_accuracy"],
                         "validation_accuracy": report["validation_accuracy"],
                     })
-                    _save(output / "summary.json", {
+                    write_json_atomic(output / "summary.json", {
                         "scope": plan["scope"], "held_out_evaluation_performed": False, "training": reports})
-            state.update(status="complete", finished_utc=_now(), current_stage=None)
-            _save(state_path, state)
+            state.update(status="complete", finished_utc=utc_timestamp(), current_stage=None)
+            write_json_atomic(state_path, state)
         except BaseException as exc:
             current = state["stages"].get(state.get("current_stage"))
             if current is not None and current["status"] == "running":
                 current.update(status="interrupted" if isinstance(exc, KeyboardInterrupt) else "failed",
-                               finished_utc=_now())
+                               finished_utc=utc_timestamp())
             state.update(status="interrupted" if isinstance(exc, KeyboardInterrupt) else "failed",
-                         updated_utc=_now(), diagnostic=f"{type(exc).__name__}: {exc}")
-            _save(state_path, state)
+                         updated_utc=utc_timestamp(), diagnostic=f"{type(exc).__name__}: {exc}")
+            write_json_atomic(state_path, state)
             raise
         return {"directory": str(output), "completed_stages": len(state["stages"]),
                 "held_out_evaluation_performed": False, "training": reports}

@@ -8,7 +8,7 @@ from time import perf_counter
 
 import numpy as np
 
-from ..instance_generation.data import package_versions
+from ..core.artifacts import package_versions
 from ..instance_generation.network import digest
 from .report_metrics import accuracy_summary, speedup
 

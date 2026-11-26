@@ -2,13 +2,13 @@
 from dataclasses import dataclass
 from functools import cached_property, lru_cache
 import gzip
-from hashlib import file_digest
 import json
 from pathlib import Path
 
 import numpy as np
 import pandapower as pp
 
+from ..core.artifacts import artifact_hash, read_json
 from ..core.dc import dc_relation
 from ..instance_generation.data import split_record_file
 from ..instance_generation.network import generators, network_fingerprint
@@ -23,19 +23,10 @@ RUNS = {
 }
 
 
-def read_json(path):
-    return json.loads(path.read_text())
-
-
 def records(path):
     opener = gzip.open if path.suffix == ".gz" else open
     with opener(path, "rt", encoding="utf-8") as stream:
         yield from map(json.loads, stream)
-
-
-def sha256(path):
-    with path.open("rb") as file:
-        return file_digest(file, "sha256").hexdigest()
 
 
 class Inventory:
@@ -112,7 +103,7 @@ class Inventory:
     def checked(self, path):
         key = self.relative(path)
         if key not in self.inputs:
-            actual = sha256(path)
+            actual = artifact_hash(path)
             expected = self.expected.get(path)
             if expected is not None and actual != expected:
                 raise ValueError(f"Frozen artifact hash mismatch: {path}")

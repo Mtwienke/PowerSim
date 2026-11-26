@@ -90,7 +90,7 @@ def simple_dataset(tmp_path):
 
 
 def test_audit_loads_only_train_validation_and_preserves_inputs(simple_dataset, tmp_path, monkeypatch):
-    from powersim.research.gao_audit import _sha
+    from powersim.core.artifacts import artifact_hash
     original = np.load
     loaded = []
 
@@ -111,11 +111,11 @@ def test_audit_loads_only_train_validation_and_preserves_inputs(simple_dataset, 
             return self.archive[key]
 
     monkeypatch.setattr("powersim.research.gao_audit.np.load", Guard)
-    before = {name: _sha(simple_dataset/name) for name in ("manifest.json", "dataset.npz")}
+    before = {name: artifact_hash(simple_dataset/name) for name in ("manifest.json", "dataset.npz")}
     output = tmp_path/"audit"
     report = audit_preprocessing(simple_dataset, output)
     assert report["dataset_sha256"] == before
-    assert before == {name: _sha(simple_dataset/name) for name in before}
+    assert before == {name: artifact_hash(simple_dataset/name) for name in before}
     assert all(not key.startswith("ood_") for key in loaded)
     assert report["models"] == []
     assert report["splits"]["train"]["additionally_masked_jacobians"] == 1

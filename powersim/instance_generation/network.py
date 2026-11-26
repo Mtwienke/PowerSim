@@ -140,8 +140,7 @@ def build_dispatch_inputs(net, config: SimulationConfig | None = None) -> dict:
         tuple(f"bus:{i}" for i in ordered_buses(net)), config.physics_mode,
         digest({"model": fp, "configuration": asdict(config)}),
     )
-    return {"context": ctx, "generators": gens,
-            "generator_indices": {g.asset_id: int(g.asset_id.split(":")[1]) for g in gens}}
+    return {"context": ctx, "generators": gens}
 
 
 def observation(net, config: SimulationConfig | None = None, step_id=0) -> DispatchObservation:

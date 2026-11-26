@@ -1,16 +1,15 @@
 """Seeded headless scenarios, validated labels and leakage-safe dataset artifacts."""
 from dataclasses import asdict, dataclass, field
 import gzip
-from importlib.metadata import PackageNotFoundError, version
 import json
 from itertools import islice
 from pathlib import Path
-import platform
 from time import perf_counter
 
 import numpy as np
 import pandapower as pp
 
+from ..core.artifacts import package_versions, write_json
 from ..core.config import SimulationConfig
 from ..core.dc import dc_relation, reference_jacobian
 from ..core.problem import OPFInstance
@@ -119,20 +118,6 @@ def wind_capacity_factor(speed, config: RenewableConfig):
 def solar_capacity_factor(irradiance_wm2, config: RenewableConfig):
     return np.clip(np.asarray(irradiance_wm2) / config.irradiance_reference_wm2 *
                    config.pv_performance_ratio, 0, 1)
-
-
-def package_versions():
-    result = {"python": platform.python_version()}
-    for name in ("powersim-research", "pandapower", "numpy", "scipy", "pandas", "torch", "numba"):
-        try:
-            result[name] = version(name)
-        except PackageNotFoundError:
-            result[name] = None
-    return result
-
-
-def write_json(path, value):
-    Path(path).write_text(json.dumps(value, indent=2, allow_nan=False) + "\n")
 
 
 def _init_reference_worker(config):

@@ -10,15 +10,14 @@ from types import SimpleNamespace
 import numpy as np
 import torch
 
+from ..core.artifacts import artifact_hash, package_versions, write_json
 from ..core.config import SimulationConfig
 from ..core.dc import DCRelation
 from ..core.workers import ordered_pool, validate_workers
-from ..instance_generation.data import (_init_reference_worker, _solve_scenario, _write_split, load_dataset,
-                                        package_versions, write_json)
+from ..instance_generation.data import _init_reference_worker, _solve_scenario, _write_split, load_dataset
 from ..instance_generation.network import digest
 from ..output_generation.metrics import accuracy
-from ..solvers.gao_double_neural.ml import (TrainConfig, artifact_hash, dataset_identity, load_model,
-                                           supervised_loss, tensor)
+from ..solvers.gao_double_neural.ml import TrainConfig, dataset_identity, load_model, supervised_loss, tensor
 
 
 def fgsm_inputs(model, x_mw, target_mw, config, epsilon_mw=1.):

@@ -2,7 +2,6 @@
 import argparse
 import csv
 from dataclasses import asdict, dataclass
-from datetime import datetime, timezone
 import io
 import json
 import os
@@ -15,10 +14,11 @@ import sys
 import tarfile
 import time
 
+from ..core.artifacts import artifact_hash, package_versions, utc_timestamp, write_json, write_json_atomic
 from ..core.config import SimulationConfig
 from ..core.workers import THREAD_ENV, validate_workers
-from ..instance_generation.data import DatasetConfig, package_versions, write_json
-from ..solvers.gao_double_neural.ml import METHOD_WEIGHTS, TrainConfig, artifact_hash
+from ..instance_generation.data import DatasetConfig
+from ..solvers.gao_double_neural.ml import METHOD_WEIGHTS, TrainConfig
 
 
 PROFILES = ("source-informed", "journal-equations", "public-example")
@@ -131,16 +131,6 @@ def suite_plan(config=None):
     return json.loads(json.dumps(plan))
 
 
-def _now():
-    return datetime.now(timezone.utc).isoformat()
-
-
-def _save(path, value):
-    temporary = path.with_suffix(path.suffix+".tmp")
-    write_json(temporary, value)
-    temporary.replace(path)
-
-
 def _configuration_file(path, value):
     value = json.loads(json.dumps(value))
     if path.exists():
@@ -196,14 +186,14 @@ class StageRunner:
                             "PYTHONUNBUFFERED": "1", "PYTHONDONTWRITEBYTECODE": "1"}
 
     def log(self, message):
-        line = f"{_now()} {message}"
+        line = f"{utc_timestamp()} {message}"
         print(line, flush=True)
         with (self.root/"runner.log").open("a") as stream:
             stream.write(line+"\n")
 
     def save(self):
-        self.state["updated_utc"] = _now()
-        _save(self.root/"status.json", self.state)
+        self.state["updated_utc"] = utc_timestamp()
+        write_json_atomic(self.root/"status.json", self.state)
 
     def execute(self, command, log, directory, required):
         with log.open("x") as stream:
@@ -242,7 +232,7 @@ class StageRunner:
         log = self.root/"logs"/f"{name}-attempt-{attempt:03d}.log"
         command = [sys.executable, "-u", "-m", module, *map(str, arguments(directory))]
         entry = {"status": "running", "attempt": attempt, "directory": str(directory.relative_to(self.root)),
-                 "command": command, "started_utc": _now(), "input_sha256": input_hashes,
+                 "command": command, "started_utc": utc_timestamp(), "input_sha256": input_hashes,
                  "log": str(log.relative_to(self.root))}
         self.state["stages"][name] = entry
         self.state["current_stage"] = name
@@ -256,7 +246,7 @@ class StageRunner:
             if artifact_hash(filename) != checksum:
                 raise ValueError(f"Stage modified an input artifact: {filename}")
         paths = [directory/filename for filename in required]
-        entry.update(status="complete", finished_utc=_now(), seconds=time.perf_counter()-started,
+        entry.update(status="complete", finished_utc=utc_timestamp(), seconds=time.perf_counter()-started,
                      sha256={str(path.relative_to(self.root)): artifact_hash(path) for path in paths})
         self.state.update(current_stage=None,
                           completed_stages=sum(s["status"] == "complete" for s in self.state["stages"].values()))
@@ -279,7 +269,7 @@ class StageRunner:
 
 
 def _summarize(root, entries):
-    _save(root/"summary.json", {"updated_utc": _now(), "evaluations": entries})
+    write_json_atomic(root/"summary.json", {"updated_utc": utc_timestamp(), "evaluations": entries})
     rows = []
     for entry in entries:
         r = entry["report"]
@@ -335,9 +325,9 @@ def run_suite(output, config=None, *, resume=False):
                 raise ValueError("Suite source, runner, inputs or configuration changed; resume using its frozen source/environment")
             state = json.loads((root/"status.json").read_text())
         else:
-            _save(manifest_path, manifest)
+            write_json_atomic(manifest_path, manifest)
         (root/"logs").mkdir(exist_ok=True)
-        state.setdefault("started_utc", _now())
+        state.setdefault("started_utc", utc_timestamp())
         state.update(status="running", runner_pid=os.getpid(), child_pid=None)
         state.pop("diagnostic", None)
         runner = StageRunner(root, source, state, source_hashes, manifest["versions"], config.minimum_free_gib)
@@ -370,7 +360,7 @@ def run_suite(output, config=None, *, resume=False):
                 training_rows.append({"profile": profile, "method": method,
                                       "directory": str(directory.relative_to(root)),
                                       **{k: v for k, v in report.items() if k != "history"}})
-                _save(root/"training_summary.json", {"training": training_rows, "held_out_evaluated": False})
+                write_json_atomic(root/"training_summary.json", {"training": training_rows, "held_out_evaluated": False})
                 decoder_file = _configuration_file(configs/f"{profile}--decoder.json", plan["decoders"][profile])
                 decoder = runner.run(f"{profile}--{method}--decoder", lambda out: [
                     "decoder", dataset, directory/"model.pt", out, "--config", decoder_file],
@@ -427,7 +417,7 @@ def run_suite(output, config=None, *, resume=False):
         if len(entries) != plan["counts"]["evaluations"] or len(state["stages"]) != plan["counts"]["stages"]:
             raise ValueError("Executed workload does not match the frozen plan")
         verified = verify_suite(root, state)
-        state.update(status="complete", finished_utc=_now(), current_stage=None, child_pid=None,
+        state.update(status="complete", finished_utc=utc_timestamp(), current_stage=None, child_pid=None,
                      verified_output_hashes=verified, completed_evaluations=len(entries))
         runner.save()
         runner.log(f"SUITE COMPLETE: {len(entries)} evaluations, {verified} output hashes verified")
@@ -443,8 +433,8 @@ def run_suite(output, config=None, *, resume=False):
         if current is not None and current["status"] == "running":
             current.update(status="interrupted" if isinstance(exc, KeyboardInterrupt) else "failed")
         state.update(status="interrupted" if isinstance(exc, KeyboardInterrupt) else "failed",
-                     child_pid=None, diagnostic=f"{type(exc).__name__}: {exc}", updated_utc=_now())
-        _save(root/"status.json", state)
+                     child_pid=None, diagnostic=f"{type(exc).__name__}: {exc}", updated_utc=utc_timestamp())
+        write_json_atomic(root/"status.json", state)
         raise
     finally:
         for signum, handler in old_handlers.items():

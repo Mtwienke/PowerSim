@@ -6,11 +6,10 @@ import pytest
 
 pytest.importorskip("torch")
 
-from powersim.instance_generation.data import package_versions
+from powersim.core.artifacts import artifact_hash, package_versions
 from powersim.research.reproduction import (
     METHODS, PROFILES, StageRunner, SuiteConfig, main, run_suite, suite_plan, verify_suite,
 )
-from powersim.solvers.gao_double_neural.ml import artifact_hash
 
 
 def test_frozen_plan_distinguishes_all_hypotheses_and_keeps_germany_out(tmp_path, capsys):

@@ -12,7 +12,8 @@ try:
 except ImportError as exc:
     raise ImportError("Training/inference requires: pip install -e '.[ml]'") from exc
 
-from ...instance_generation.data import load_dataset, package_versions, write_json
+from ...core.artifacts import artifact_hash, package_versions, write_json
+from ...instance_generation.data import load_dataset
 from ...instance_generation.network import digest
 from ...output_generation.metrics import accuracy
 from .sensitivity import example_sensitivity_mask
@@ -20,11 +21,6 @@ from .sensitivity import example_sensitivity_mask
 
 def tensor(value):
     return torch.as_tensor(np.asarray(value), dtype=torch.float32)
-
-
-def artifact_hash(path):
-    with Path(path).open("rb") as file:
-        return hashlib.file_digest(file, "sha256").hexdigest()
 
 
 def dataset_identity(manifest):
