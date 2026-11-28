@@ -67,6 +67,20 @@ def test_recovery_handles_dependent_fixed_generator_equalities():
     assert recovery.recover((100, 0), ActiveSet(**fixed, branch_upper=["line:0"])) is None
 
 
+def test_linear_cost_recovery_skips_underdetermined_candidate():
+    net = _two_bus((20, 40))
+    net.poly_cost.loc[:, "cp2_eur_per_mw2"] = 0.
+    instance = OPFInstance(net)
+    recovery = DCDispatchRecovery(instance)
+    binding = ActiveSet(branch_upper=["line:0"])
+    assert recovery.recover(instance.net_load_mw, ActiveSet()) is None
+    assert recovery.recover(instance.net_load_mw, binding) == pytest.approx([40, 20])
+    audited = solve_reference(instance, solver=lambda case: recovery.dispatch(case.net_load_mw, (ActiveSet(), binding)))
+    assert audited.status == "ok"
+    assert audited.objective == pytest.approx(180.)
+    assert audited.diagnostics == ("Selected active-set candidate 2 of 2",)
+
+
 def test_train_predict_evaluate_and_plot_saved_case(tmp_path, capsys, monkeypatch):
     pytest.importorskip("sklearn")
     from powersim.solvers.khazaei.classifier import load_classifier

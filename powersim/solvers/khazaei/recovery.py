@@ -25,8 +25,8 @@ class DCDispatchRecovery:
         self.upper = np.array([g.p_max_mw for g in instance.generators])
         self.quadratic = np.array([g.cost_quadratic for g in instance.generators])
         self.linear = np.array([g.marginal_cost_per_mwh for g in instance.generators])
-        if not np.isfinite(self.quadratic).all() or not (self.quadratic > 0).all() or not np.isfinite(self.linear).all():
-            raise ValueError("Active-set dispatch recovery requires finite, strictly convex generator costs")
+        if not np.isfinite(self.quadratic).all() or (self.quadratic < 0).any() or not np.isfinite(self.linear).all():
+            raise ValueError("Active-set dispatch recovery requires finite, convex generator costs")
         self.limits = np.array([np.inf if limit is None else limit for limit in self.relation.branch_limits_mw])
         self._gen_index = {key: i for i, key in enumerate(self.generator_ids)}
         self._branch_index = {key: i for i, key in enumerate(self.relation.branch_ids)}
@@ -58,6 +58,14 @@ class DCDispatchRecovery:
         rank = np.count_nonzero(diagonal > diagonal[0] * max(a.shape) * np.finfo(float).eps)
         independent = pivots[:rank]
         reduced = a[independent]
+        if rank == n_gen:
+            # The equalities determine the dispatch, even with a zero Hessian.
+            if np.linalg.cond(reduced) > 1e12:
+                return None
+            return np.linalg.solve(reduced, rhs[independent]), a, rhs
+
+        # With free directions the cost must supply enough curvature for a
+        # unique equality-constrained minimizer. Reject singular candidates.
         kkt = np.block([[np.diag(2 * self.quadratic), reduced.T], [reduced, np.zeros((rank, rank))]])
         if np.linalg.cond(kkt) > 1e12:
             return None
