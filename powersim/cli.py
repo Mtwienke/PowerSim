@@ -165,7 +165,7 @@ def main(argv=None):
     active_evaluate.add_argument("--split", default="iid_test")
     active_evaluate.add_argument("--top-k", type=int, default=15)
     active_evaluate.add_argument("--dispatch", action="store_true",
-                                 help="Also audit dispatch, compare costs, and time single-case solves at the requested k")
+                                 help="Audit dispatch and compare cost, dispatch calculation time and latency at the requested k")
     active_predict = commands.add_parser("khazaei-predict", help="Predict active sets and optionally recover DC dispatch")
     active_predict.add_argument("dataset", type=Path)
     active_predict.add_argument("model", type=Path,

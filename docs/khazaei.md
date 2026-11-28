@@ -121,9 +121,11 @@ Each report measures cost gaps against that profile's own numerical objective.
 The optional `--dispatch` evaluation compares frequency ranking, LDA using only
 total net demand, and the trained classifiers at the same candidate budget. It
 reports exact matches, independently audited feasibility before any fallback,
-feasible-only objective gaps, and single-case median/p95 latency against a fresh
-numerical solve. Cached recovery setup is measured separately. Repeat with a
-different `--top-k` to evaluate another candidate budget.
+and feasible-only objective gaps. Median and p95 are saved separately for
+dispatch calculation, ranking plus dispatch calculation, and latency including
+the independent DC power-flow audit. Fixed-network solver and recovery setup
+are excluded from all three measurements. Repeat with a different `--top-k` to
+evaluate another candidate budget.
 
 In the 4,096-draw study above, both profiles yielded valid references and
 binding branches on every draw. All paired active-set labels agreed. The test
@@ -141,14 +143,22 @@ at 15% renewables on one scenario seed. It does not reproduce the paper's
 | Nodal XGBoost | 587 / 820 | 785 / 820 | 785 / 820 |
 
 These counts were identical across the cost profiles. True active sets
-recovered all 820 references for each profile. On an Apple M2 Pro with the
-thread settings above, the official LP took **23.34 ms median / 24.18 ms p95**
-per case. Nodal LDA at `k=3` took **20.76 / 21.96 ms** and SVM took
-**21.14 / 22.07 ms**. With generated costs, the numerical QP took
-**66.12 / 70.88 ms** and LDA took **20.73 / 22.06 ms**. The comparison with
-the official LP shows a much smaller latency difference than the comparison
-with the QP. These are pre-fallback measurements: LDA returned no audited
-dispatch on 17 cases and SVM on 15.
+recovered all 820 references for each profile.
+
+On an Apple M2 Pro with the thread settings above, the official LP took
+**2.657 ms median / 2.934 ms p95** per case for dispatch calculation, including
+the per-case right-hand side. LDA's cached recovery, feasibility screening,
+and cost selection took **0.176 / 0.221 ms**, a **15.1×** median speedup.
+With ranking included, LDA took **0.205 ms** at the median (**12.9×**),
+linear SVM **0.548 ms** (**4.8×**), and XGBoost **0.501 ms** (**5.3×**).
+The respective official LP and LDA medians including the independent audit
+were **23.99 ms** and **21.26 ms**. Timings include unsuccessful attempts and
+exclude fallback: LDA returned no audited dispatch on 17 cases and SVM on 15.
+
+For the quadratic profile, PYPOWER's internal median/p95 time on the prepared
+case was **46.27 / 50.47 ms**, versus **0.175 / 0.219 ms** for LDA recovery.
+This comparison uses another reference solver and formulation; it is not an
+estimate of the isolated effect of quadratic costs.
 
 ## Train, compare, and plot
 

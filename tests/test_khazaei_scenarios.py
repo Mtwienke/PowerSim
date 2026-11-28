@@ -97,12 +97,26 @@ def test_ieee162_cost_profiles_pair_inputs_and_recover_official_dispatch(tmp_pat
     assert main(["IEEE162", "lda", "--dataset", str(quadratic), "--output", str(run)]) == 0
     assert (run / "report.html").is_file()
     capsys.readouterr()
-    assert main(["khazaei-evaluate", str(quadratic), str(run / "models" / "lda"),
-                 "--top-k", "3", "--dispatch"]) == 0
-    report = json.loads(capsys.readouterr().out)
-    assert report["dispatch"]["candidate_budget"] == 3
-    assert report["dispatch"]["numerical_reference"]["audited_feasible"] == report["labeled_samples"]
-    assert [row["algorithm"] for row in report["dispatch"]["methods"]] == ["frequency", "total_demand_lda", "lda"]
+    linear_run = tmp_path / "linear-run"
+    assert main(["IEEE162", "lda", "--dataset", str(official), "--output", str(linear_run)]) == 0
+    capsys.readouterr()
+    for data, trained in ((quadratic, run), (official, linear_run)):
+        assert main(["khazaei-evaluate", str(data), str(trained / "models" / "lda"),
+                     "--top-k", "3", "--dispatch"]) == 0
+        report = json.loads(capsys.readouterr().out)
+        dispatch = report["dispatch"]
+        assert dispatch["candidate_budget"] == 3
+        numeric = dispatch["numerical_reference"]
+        assert numeric["audited_feasible"] == report["labeled_samples"]
+        assert numeric["audited_feasible_within_0.01_percent_of_reference"] == report["labeled_samples"]
+        assert numeric["dispatch_calculation_seconds"] == numeric["ranking_and_dispatch_seconds"]
+        assert [row["algorithm"] for row in dispatch["methods"]] == ["frequency", "total_demand_lda", "lda"]
+        for row in (numeric, *dispatch["methods"]):
+            assert row["dispatch_timed_cases"] == report["labeled_samples"]
+            timing = [row[key]["median"] for key in (
+                "dispatch_calculation_seconds", "ranking_and_dispatch_seconds", "single_case_latency_seconds",
+            )]
+            assert 0. < timing[0] <= timing[1] <= timing[2]
 
 
 def test_ieee162_dc_equivalent_preserves_tap_and_rating():
