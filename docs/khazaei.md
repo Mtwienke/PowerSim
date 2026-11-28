@@ -132,13 +132,23 @@ class held 403 of 820 cases. This isolates the effect of a 1% cost perturbation
 at 15% renewables on one scenario seed. It does not reproduce the paper's
 50%-renewable class distribution or accuracy/runtime results.
 
-| Ranking | Exact top-1 | Exact top-3 |
-| --- | ---: | ---: |
-| Training frequency | 403 / 820 | 762 / 820 |
-| Total-demand LDA | 404 / 820 | 762 / 820 |
-| Nodal LDA | 686 / 820 | 803 / 820 |
-| Nodal linear SVM | 730 / 820 | 805 / 820 |
-| Nodal XGBoost | 587 / 820 | 785 / 820 |
+| Ranking | Exact top-1 | Exact top-3 | Audited feasible and within 0.01% of reference cost at `k=3` |
+| --- | ---: | ---: | ---: |
+| Training frequency | 403 / 820 | 762 / 820 | 763 / 820 |
+| Total-demand LDA | 404 / 820 | 762 / 820 | 763 / 820 |
+| Nodal LDA | 686 / 820 | 803 / 820 | 803 / 820 |
+| Nodal linear SVM | 730 / 820 | 805 / 820 | 805 / 820 |
+| Nodal XGBoost | 587 / 820 | 785 / 820 | 785 / 820 |
+
+These counts were identical across the cost profiles. True active sets
+recovered all 820 references for each profile. On an Apple M2 Pro with the
+thread settings above, the official LP took **23.34 ms median / 24.18 ms p95**
+per case. Nodal LDA at `k=3` took **20.76 / 21.96 ms** and SVM took
+**21.14 / 22.07 ms**. With generated costs, the numerical QP took
+**66.12 / 70.88 ms** and LDA took **20.73 / 22.06 ms**. The comparison with
+the official LP shows a much smaller latency difference than the comparison
+with the QP. These are pre-fallback measurements: LDA returned no audited
+dispatch on 17 cases and SVM on 15.
 
 ## Train, compare, and plot
 
