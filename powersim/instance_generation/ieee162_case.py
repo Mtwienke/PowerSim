@@ -16,10 +16,10 @@ QUADRATIC_MARGINAL_PREMIUM = .01
 
 
 def make_ieee162(branch_limit_scale):
-    source = (Path(__file__).parent / "benchmarks" / CASE_FILE).read_bytes()
-    if sha256(source).hexdigest() != CASE_SHA256:
+    # Text mode normalizes line endings from Git checkouts with CRLF enabled.
+    text = (Path(__file__).parent / "benchmarks" / CASE_FILE).read_text(encoding="ascii")
+    if sha256(text.encode("ascii")).hexdigest() != CASE_SHA256:
         raise ValueError("The bundled IEEE-162 source case does not match PGLib v23.07")
-    text = source.decode("ascii")
     ppc = {"baseMVA": float(re.search(r"mpc\.baseMVA\s*=\s*([^;]+);", text)[1])}
     for name in ("bus", "gen", "branch", "gencost"):
         block = re.search(rf"mpc\.{name}\s*=\s*\[(.*?)\];", text, re.DOTALL)[1]
