@@ -24,7 +24,7 @@ powersim = "powersim.cli:main"
 include = ["powersim*"]
 
 [tool.setuptools.package-data]
-"powersim.instance_generation" = ["benchmarks/*.json", "benchmarks/*.md"]
+"powersim.instance_generation" = ["benchmarks/*.json", "benchmarks/*.md", "benchmarks/*.m"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

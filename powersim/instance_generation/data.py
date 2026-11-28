@@ -124,13 +124,19 @@ def solar_capacity_factor(irradiance_wm2, config: RenewableConfig):
 _reference_worker = local()
 
 
-def _init_reference_worker(config):
-    _reference_worker.state = NodalLoadWriter(make_case(config)), config
+def _init_reference_worker(config, net=None):
+    from ..solvers.numerical.linear import linear_reference_solver
+
+    writer = NodalLoadWriter(make_case(config) if net is None else net)
+    solver = linear_reference_solver(writer.net, config)
+    _reference_worker.state = writer, config, solver
 
 
 def _solve_scenario(record):
-    writer, config = _reference_worker.state
+    writer, config, solver = _reference_worker.state
     writer.apply(record["net_load_mw"])
+    if solver is not None:
+        return record, solve_reference(writer.net, config, solver=solver)
     return record, solve_reference(writer.net, config)
 
 

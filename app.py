@@ -2,7 +2,7 @@ import streamlit as st
 import plotly.express as px
 from pathlib import Path
 import sys
-from powersim.core.config import BENCHMARKS, SimulationConfig
+from powersim.core.config import BENCHMARKS, DC_ONLY_BENCHMARKS, SimulationConfig
 from powersim.core.simulator import evaluate
 from powersim.core.solve import solve_reference
 from powersim.instance_generation.network import build_dispatch_inputs, make_case, nodal_loads, nodal_power
@@ -60,7 +60,7 @@ st.caption("DC paper-inspired experiments; optional AC reference/evaluation. Res
 st.info("Simulation outputs are synthetic research results, not live utility measurements. Geographic proximity does not indicate service area or outage risk.")
 st.sidebar.header("Case and controls")
 benchmark = st.sidebar.selectbox("Benchmark", BENCHMARKS, key="benchmark")
-physics = st.sidebar.selectbox("Physics mode", ["dc"] if benchmark == "germany30" else ["dc", "ac"],
+physics = st.sidebar.selectbox("Physics mode", ["dc"] if benchmark in DC_ONLY_BENCHMARKS else ["dc", "ac"],
                                key="physics")
 if benchmark == "germany30":
     st.sidebar.caption("Regional DC equivalent based on PyPSA-Eur / OpenStreetMap. Dispatch inputs are illustrative.")

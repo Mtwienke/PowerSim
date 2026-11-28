@@ -4,8 +4,9 @@ from typing import Literal
 
 PhysicsMode = Literal["dc", "ac"]
 SolutionMethod = Literal["numerical", "heuristic", "learned"]
-Benchmark = Literal["case30", "case14", "germany30", "case57", "case118", "case300", "case1354pegase"]
-BENCHMARKS = ("case30", "case14", "germany30", "case57", "case118", "case300", "case1354pegase")
+Benchmark = Literal["case30", "case14", "germany30", "case57", "case118", "case162", "case300", "case1354pegase"]
+BENCHMARKS = ("case30", "case14", "germany30", "case57", "case118", "case162", "case300", "case1354pegase")
+DC_ONLY_BENCHMARKS = ("germany30", "case162")
 
 
 @dataclass(frozen=True)
@@ -22,6 +23,8 @@ class SimulationConfig:
             raise ValueError(f"benchmark must be one of {', '.join(BENCHMARKS)}")
         if self.benchmark == "germany30" and self.physics_mode != "dc":
             raise ValueError("Germany-30 is a reduced DC-only transmission equivalent")
+        if self.benchmark == "case162" and self.physics_mode != "dc":
+            raise ValueError("IEEE-162-dtc is bundled as a DC-only equivalent")
         if self.method not in ("numerical", "heuristic", "learned"):
             raise ValueError("method must be numerical, heuristic or learned")
         if not 0 < self.branch_limit_scale <= 10:

@@ -24,7 +24,7 @@ def _score(classifier, loads, labels, top_k):
     }
 
 
-def _evaluate(dataset, classifiers, split, top_k):
+def _evaluate(dataset, classifiers, split, top_k, dispatch):
     if split in ("train", "validation"):
         raise ValueError("Evaluation requires a held-out test split")
     source = artifact_hash(Path(dataset) / "manifest.json")
@@ -35,20 +35,25 @@ def _evaluate(dataset, classifiers, split, top_k):
         raise ValueError("No valid reference labels in requested split")
     shared = {"split": split, "labeled_samples": len(labels),
               "requested_samples": manifest["splits"][split]["requested"]}
-    return shared, [_score(classifier, x, labels, top_k) for classifier in classifiers]
+    reports = [_score(classifier, x, labels, top_k) for classifier in classifiers]
+    if dispatch:
+        from .active_set_dispatch import evaluate_dispatches
+
+        shared["dispatch"] = evaluate_dispatches(dataset, manifest, split, x, labels, classifiers, top_k)
+    return shared, reports
 
 
-def evaluate_classifier(dataset, classifier: ActiveSetClassifier, *, split="iid_test", top_k=15):
+def evaluate_classifier(dataset, classifier: ActiveSetClassifier, *, split="iid_test", top_k=15, dispatch=False):
     """Measure top-k class accuracy; unseen classes count as misses."""
-    shared, [report] = _evaluate(dataset, (classifier,), split, top_k)
+    shared, [report] = _evaluate(dataset, (classifier,), split, top_k, dispatch)
     return {**shared, **report}
 
 
-def compare_classifiers(dataset, model_paths, *, split="iid_test", top_k=15):
+def compare_classifiers(dataset, model_paths, *, split="iid_test", top_k=15, dispatch=False):
     """Combine scores for saved model artifacts in one report."""
     paths = tuple(resolve_classifier_path(path, dataset=dataset) for path in model_paths)
     if not paths:
         raise ValueError("Provide at least one model to compare")
     classifiers = tuple(load_classifier(path) for path in paths)
-    shared, reports = _evaluate(dataset, classifiers, split, top_k)
+    shared, reports = _evaluate(dataset, classifiers, split, top_k, dispatch)
     return {**shared, "models": [{"model": str(path), **report} for path, report in zip(paths, reports, strict=True)]}

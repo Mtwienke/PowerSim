@@ -10,7 +10,8 @@ from tempfile import TemporaryDirectory
 from ..core.artifacts import artifact_hash, read_json, write_json_atomic
 from ..core.config import SimulationConfig
 from ..core.workers import validate_workers
-from ..instance_generation.khazaei import DEFAULT_INSTANCES, KHAZAEI_BASES, generate_khazaei_dataset
+from ..instance_generation.khazaei import (DEFAULT_INSTANCES, KHAZAEI_BASES, default_renewable_fraction,
+                                          generate_khazaei_dataset)
 from ..output_generation.active_set_example import comparison_html, load_example
 from ..output_generation.active_set_report import compare_classifiers
 from .khazaei import train_classifier, training_settings
@@ -51,6 +52,10 @@ def _dataset_path(base, options):
     path = Path("artifacts") / f"khazaei-{base.lower()}"
     if (options["instances"], options["seed"], options["branch_limit_scale"]) != (DEFAULT_INSTANCES, DEFAULT_SEED, 1.):
         path = path.with_name(f"{path.name}-n{options['instances']}-seed{options['seed']}-limit{options['branch_limit_scale']}")
+    if "renewable_fraction" in options:
+        path = path.with_name(f"{path.name}-renew{options['renewable_fraction']}")
+    if options.get("cost_profile") == "quadratic":
+        path = path.with_name(f"{path.name}-quadratic")
     return path
 
 
@@ -124,7 +129,8 @@ def _verify_files(directory, files):
 
 
 def run_comparison(benchmark, solvers, *, output=None, dataset=None, instances=None, seed=None,
-                   branch_limit_scale=None, workers=1, top_k=15, sample=None, progress=print):
+                   branch_limit_scale=None, workers=1, top_k=15, sample=None, renewable_fraction=None,
+                   cost_profile=None, progress=print):
     """Run or reuse a benchmark and solver list. Return the directory and reuse status."""
     base = next((base for base, case in KHAZAEI_BASES.items() if benchmark.upper() in (base, case.upper())), None)
     if base is None:
@@ -145,12 +151,19 @@ def run_comparison(benchmark, solvers, *, output=None, dataset=None, instances=N
         "branch_limit_scale": (branch_limit_scale if branch_limit_scale is not None else
                                known.get("simulation", {}).get("branch_limit_scale", 1.)),
     }
+    default_fraction = default_renewable_fraction(benchmark)
+    fraction = known.get("mean_renewable_fraction", default_fraction) if renewable_fraction is None else renewable_fraction
+    if fraction != default_fraction:
+        options["renewable_fraction"] = fraction
+    if benchmark == "case162" or cost_profile not in (None, "official"):
+        options["cost_profile"] = known.get("cost_profile", "official") if cost_profile is None else cost_profile
     if type(options["instances"]) is not int or options["instances"] < 2:
         raise ValueError("--instances must be at least 2")
     SimulationConfig(benchmark=benchmark, branch_limit_scale=options["branch_limit_scale"])
     settings = {solver: training_settings(solver, options["seed"]) for solver in solvers}
     dataset = (Path(dataset) if dataset is not None else _dataset_path(base, options)).resolve()
-    output = (Path(output) if output is not None else Path("artifacts") / f"{base}_{''.join(solvers)}").resolve()
+    cost_suffix = "_quadratic" if options.get("cost_profile") == "quadratic" else ""
+    output = (Path(output) if output is not None else Path("artifacts") / f"{base}_{''.join(solvers)}{cost_suffix}").resolve()
     if output == dataset or (not dataset.exists() and output.is_relative_to(dataset)):
         raise ValueError("Use separate dataset and output directories")
     configuration = {**options, "base": base, "solvers": solvers, "dataset": str(dataset),

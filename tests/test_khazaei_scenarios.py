@@ -5,11 +5,16 @@ import numpy as np
 import pytest
 
 from powersim.cli import main
+from powersim.core.config import SimulationConfig
+from powersim.core.dc import dc_relation
 from powersim.core.results import SolveResult
+from powersim.core.solve import solve_reference
 from powersim.instance_generation.active_set_data import load_active_set_split
-from powersim.instance_generation.data import load_dataset_attempt, load_dataset_instance
+from powersim.instance_generation.data import load_dataset_attempt, load_dataset_instance, scenario_injections
 from powersim.instance_generation.khazaei import DEFAULT_INSTANCES, generate_khazaei_dataset
+from powersim.instance_generation.network import make_case
 from powersim.output_generation.solution_view import dataset_solution
+from powersim.solvers.khazaei.recovery import DCDispatchRecovery
 
 
 def test_generated_instances_match_gaussian_protocol_and_reuse(tmp_path, monkeypatch):
@@ -52,6 +57,65 @@ def test_chooses_ieee_base_through_cli(tmp_path, capsys):
     assert summary["train"]["requested"] == 4
     assert summary["iid_test"]["requested"] == 1
     assert len(load_dataset_instance(output).net_load_mw) == 14
+
+
+def test_ieee162_cost_profiles_pair_inputs_and_recover_official_dispatch(tmp_path, capsys):
+    pytest.importorskip("sklearn")
+    official = tmp_path / "official"
+    quadratic = tmp_path / "quadratic"
+    run = tmp_path / "run"
+    options = {"benchmark": "case162", "instances": 20, "seed": 8481}
+    linear_manifest = generate_khazaei_dataset(official, **options)
+    quadratic_manifest = generate_khazaei_dataset(quadratic, **options, cost_profile="quadratic")
+    assert linear_manifest["reference_solver"] == "SciPy HiGHS LP"
+    assert quadratic_manifest["reference_solver"] == "pandapower DC-OPF QP"
+    assert linear_manifest["model_id"] != quadratic_manifest["model_id"]
+    assert {key: value["requested"] for key, value in linear_manifest["splits"].items()} == {
+        "train": 14, "validation": 2, "iid_test": 4,
+    }
+    assert len(linear_manifest["installations"]) == 37
+    for split in ("train", "validation", "iid_test"):
+        _, _, linear = load_dataset_attempt(official, split, 0)
+        _, _, curved = load_dataset_attempt(quadratic, split, 0)
+        assert linear["scenario_id"] == curved["scenario_id"]
+        np.testing.assert_array_equal(linear["net_load_mw"], curved["net_load_mw"])
+        np.testing.assert_allclose(
+            np.array(linear["gross_load_mw"]) - scenario_injections(linear_manifest, linear), linear["net_load_mw"]
+        )
+    _, _, labels = load_active_set_split(official, "iid_test")
+    instance = load_dataset_instance(official, "iid_test", 0)
+    curved = load_dataset_instance(quadratic, "iid_test", 0)
+    for raw, generated in zip(instance.generators, curved.generators, strict=True):
+        assert raw.cost_quadratic == 0.
+        assert generated.marginal_cost_per_mwh == raw.marginal_cost_per_mwh
+        assert 2 * generated.cost_quadratic * raw.p_max_mw == pytest.approx(.01 * raw.marginal_cost_per_mwh)
+    reference = solve_reference(instance)
+    recovery = DCDispatchRecovery(instance)
+    audited = solve_reference(instance, solver=lambda case: recovery.dispatch(case.net_load_mw, (labels[0],)))
+    assert reference.status == audited.status == "ok"
+    assert reference.objective == pytest.approx(audited.objective)
+    assert main(["IEEE162", "lda", "--dataset", str(quadratic), "--output", str(run)]) == 0
+    assert (run / "report.html").is_file()
+    capsys.readouterr()
+    assert main(["khazaei-evaluate", str(quadratic), str(run / "models" / "lda"),
+                 "--top-k", "3", "--dispatch"]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["dispatch"]["candidate_budget"] == 3
+    assert report["dispatch"]["numerical_reference"]["audited_feasible"] == report["labeled_samples"]
+    assert [row["algorithm"] for row in report["dispatch"]["methods"]] == ["frequency", "total_demand_lda", "lda"]
+
+
+def test_ieee162_dc_equivalent_preserves_tap_and_rating():
+    with pytest.raises(ValueError, match="DC-only"):
+        SimulationConfig(benchmark="case162", physics_mode="ac")
+    net = make_case(SimulationConfig(benchmark="case162"))
+    assert list(net.bus.index) == list(range(1, 163))
+    assert len(net.gen) == 11 and len(net.ext_grid) == 1 and len(net.line) == 284
+    # Published row 5 is 1 -> 6, with X=.0133, a 1.0519 tap and a 900 MVA rating.
+    branch = net.line.loc[4]
+    assert (branch.from_bus, branch.to_bus) == (1, 6)
+    assert branch.x_ohm_per_km / (100.**2 / net.sn_mva) == pytest.approx(.0133 * 1.0519)
+    assert dc_relation(net).branch_limits_mw[4] == pytest.approx(900.)
 
 
 def test_unsolved_instances_are_still_saved(tmp_path, monkeypatch):

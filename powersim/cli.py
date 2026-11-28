@@ -9,7 +9,8 @@ import sys
 from .core.config import BENCHMARKS, SimulationConfig
 from .core.solve import solve_reference
 from .instance_generation.data import DatasetConfig, generate_dataset, load_dataset_instance
-from .instance_generation.khazaei import DEFAULT_INSTANCES, KHAZAEI_BASES, KHAZAEI_BENCHMARKS, generate_khazaei_dataset
+from .instance_generation.khazaei import (COST_PROFILES, DEFAULT_INSTANCES, KHAZAEI_BASES, KHAZAEI_BENCHMARKS,
+                                          generate_khazaei_dataset)
 from .instance_generation.network import make_case
 from .research.khazaei import DEFAULT_EPOCHS, FIT_CLASSIFIERS
 
@@ -59,6 +60,8 @@ def main(argv=None):
     run.add_argument("--instances", type=int, help=f"Scenario draws (default: {DEFAULT_INSTANCES:,})")
     run.add_argument("--seed", type=int, help="Scenario and training seed (default: 2026)")
     run.add_argument("--branch-limit-scale", type=float, help="Branch limit multiplier (default: 1)")
+    run.add_argument("--renewable-fraction", type=float, help="Mean renewable output / nominal gross demand")
+    run.add_argument("--cost-profile", choices=COST_PROFILES, help="IEEE162 cost profile (default: official)")
     run.add_argument("--workers", type=int, default=1, help="Parallel reference solver workers (default: 1)")
     run.add_argument("--top-k", type=int, default=15)
     run.add_argument("--sample", type=int, help="Original held-out attempt number (default: first valid reference)")
@@ -83,9 +86,11 @@ def main(argv=None):
     active_data.add_argument("directory", type=Path)
     active_data.add_argument("--benchmark", choices=KHAZAEI_BENCHMARKS, default="case30")
     active_data.add_argument("--instances", type=int, default=DEFAULT_INSTANCES,
-                             help=f"Total scenario draws across train and test (default: {DEFAULT_INSTANCES:,})")
+                             help=f"Total scenario draws across all splits (default: {DEFAULT_INSTANCES:,})")
     active_data.add_argument("--seed", type=int, default=2026)
     active_data.add_argument("--branch-limit-scale", type=float, default=1.)
+    active_data.add_argument("--renewable-fraction", type=float, help="Mean renewable output / nominal gross demand")
+    active_data.add_argument("--cost-profile", choices=COST_PROFILES, help="IEEE162 cost profile (default: official)")
     active_data.add_argument("--workers", type=int, default=1, help="Independent OPF processes (default: 1)")
     train = commands.add_parser("train", help="Train baseline or configurable physics-guided DC network")
     train.add_argument("dataset")
@@ -159,6 +164,8 @@ def main(argv=None):
                                  help="Model files or training directories (relative to cwd or the dataset)")
     active_evaluate.add_argument("--split", default="iid_test")
     active_evaluate.add_argument("--top-k", type=int, default=15)
+    active_evaluate.add_argument("--dispatch", action="store_true",
+                                 help="Also audit dispatch, compare costs, and time single-case solves at the requested k")
     active_predict = commands.add_parser("khazaei-predict", help="Predict active sets and optionally recover DC dispatch")
     active_predict.add_argument("dataset", type=Path)
     active_predict.add_argument("model", type=Path,
@@ -190,7 +197,8 @@ def main(argv=None):
             output, reused = run_comparison(
                 args.base, args.solvers, output=args.output, dataset=args.dataset, instances=args.instances,
                 seed=args.seed, branch_limit_scale=args.branch_limit_scale, workers=args.workers, top_k=args.top_k,
-                sample=args.sample, progress=lambda message: print(message, file=sys.stderr, flush=True),
+                sample=args.sample, renewable_fraction=args.renewable_fraction, cost_profile=args.cost_profile,
+                progress=lambda message: print(message, file=sys.stderr, flush=True),
             )
         except (OSError, ValueError) as exc:
             run.error(str(exc))
@@ -231,7 +239,8 @@ def main(argv=None):
         try:
             manifest = generate_khazaei_dataset(args.directory, benchmark=args.benchmark, instances=args.instances,
                                                 seed=args.seed, branch_limit_scale=args.branch_limit_scale,
-                                                workers=args.workers)
+                                                workers=args.workers, renewable_fraction=args.renewable_fraction,
+                                                cost_profile=args.cost_profile)
         except ValueError as exc:
             parser.error(str(exc))
         print(json.dumps({split: {key: stats[key] for key in ("requested", "valid", "samples_with_active_branch")}
@@ -293,9 +302,11 @@ def main(argv=None):
         try:
             if len(args.model) == 1:
                 classifier = load_classifier(args.model[0], dataset=args.dataset)
-                report = evaluate_classifier(args.dataset, classifier, split=args.split, top_k=args.top_k)
+                report = evaluate_classifier(args.dataset, classifier, split=args.split, top_k=args.top_k,
+                                             dispatch=args.dispatch)
             else:
-                report = compare_classifiers(args.dataset, args.model, split=args.split, top_k=args.top_k)
+                report = compare_classifiers(args.dataset, args.model, split=args.split, top_k=args.top_k,
+                                             dispatch=args.dispatch)
         except (FileNotFoundError, ValueError) as exc:
             active_evaluate.error(str(exc))
         print(json.dumps(report, indent=2, allow_nan=False))

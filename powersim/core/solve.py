@@ -5,6 +5,7 @@ import time
 from pandapower import pandapowerNet
 
 from ..instance_generation.network import build_dispatch_inputs
+from ..solvers.numerical.linear import linear_reference_solver
 from ..solvers.numerical.pandapower import run_opf
 from .config import SimulationConfig
 from .contracts import DispatchDecision, DispatchFailure
@@ -15,10 +16,10 @@ from .results import SolveResult
 
 def solve_reference(net: pandapowerNet | OPFInstance, config: SimulationConfig | None = None, *,
                     solver: OPFSolver | None = None) -> SolveResult:
-    """Solve an instance with pandapower or audit an alternative solver's dispatch.
+    """Run the numerical reference or audit an alternative solver's dispatch.
 
     An instance supplies its own configuration and is never changed. Passing a
-    raw network to the default solver retains pandapower's in-place results.
+    raw network to the native pandapower solver retains its in-place results.
     """
     started = time.perf_counter()
     instance = net if isinstance(net, OPFInstance) else None
@@ -29,10 +30,12 @@ def solve_reference(net: pandapowerNet | OPFInstance, config: SimulationConfig |
         if solver is None:
             if instance is not None:
                 net = instance.copy_network()
-            inputs = build_dispatch_inputs(net, config)
-            run_opf(net, config.physics_mode)
-            result = collect_result(net, config, "opf", time.perf_counter()-started, inputs)
-        else:
+            solver = linear_reference_solver(net, config)
+            if solver is None:
+                inputs = build_dispatch_inputs(net, config)
+                run_opf(net, config.physics_mode)
+                result = collect_result(net, config, "opf", time.perf_counter()-started, inputs)
+        if solver is not None:
             instance = instance if instance is not None else OPFInstance(net, config)
             decision = solver(instance)
             if isinstance(decision, DispatchFailure):

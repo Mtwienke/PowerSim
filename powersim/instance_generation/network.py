@@ -18,6 +18,9 @@ def digest(payload) -> str:
 
 def make_case(config: SimulationConfig | None = None) -> pp.pandapowerNet:
     config = config or SimulationConfig()
+    if config.benchmark == "case162":
+        from .ieee162_case import make_ieee162
+        return make_ieee162(config.branch_limit_scale)
     if config.benchmark == "germany30":
         from .german_case import make_germany30
         net = make_germany30()

@@ -73,7 +73,7 @@ def test_shortcut_generates_a_dataset_for_another_base_and_one_solver(tmp_path, 
 
 
 @pytest.mark.parametrize("args, message", [
-    (["IEEE162", "lda"], "Unsupported base"),
+    (["IEEE999", "lda"], "Unsupported base"),
     (["IEEE30", "unknown"], "invalid choice"),
     (["IEEE30", "lda", "lda"], "distinct solvers"),
 ])
