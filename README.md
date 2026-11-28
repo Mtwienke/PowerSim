@@ -278,6 +278,9 @@ binding lines, transformers, and the buses of binding generators in red.
 
 For the whole comparison workflow, run `powersim IEEE30 lda svm xgboost`.
 It saves a browser- and Streamlit-viewable report under `artifacts/IEEE30_ldasvmxgboost/`.
+For the [IEEE-162-dtc comparison](docs/khazaei.md#ieee-162-cost-comparison),
+use `powersim IEEE162 lda svm xgboost` with the official linear costs or add
+`--cost-profile quadratic` for the paired quadratic sensitivity study.
 
 ## Protocol, configuration and limitations
 

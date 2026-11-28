@@ -3,8 +3,9 @@
 This implementation follows Sections II–IV of Hossein Khazaei and Yue Zhao,
 *Physics-Aware Fast Learning and Inference for Predicting Active Set of DC-OPF*.
 It uses the same dataset and instance formats as the other PowerSim solvers.
-The Gaussian scenario generator adapts the paper's IEEE-162-dtc experiment to
-the bundled IEEE grids.
+The Gaussian scenario generator supports the paper's IEEE-162-dtc grid and
+smaller bundled IEEE controls. The [IEEE-162 study](#ieee-162-cost-comparison)
+documents the cost and scenario assumptions that differ from the paper.
 
 ## Code layout
 
@@ -31,7 +32,7 @@ interactive plots for the numerical reference and each model's top-ranked
 active set, all on one example. Reports also save `comparison.json`,
 `example.json`, `run.json`, and `models/<solver>/` for later inspection.
 
-The shortcut accepts any of `IEEE14`, `IEEE30`, `IEEE57`, `IEEE118`, or `IEEE300`
+The shortcut accepts `IEEE14`, `IEEE30`, `IEEE57`, `IEEE118`, `IEEE162`, or `IEEE300`
 and one or more of `lda`, `svm`, `nn`, and `xgboost`. On macOS XGBoost requires
 `libomp` (`brew install libomp`). For a quick run:
 
@@ -62,22 +63,82 @@ powersim khazaei-dataset artifacts/khazaei-stress --benchmark case30 \
   --instances 500 --seed 2026 --branch-limit-scale .6
 ```
 
-Choose `case14`, `case30`, `case57`, `case118`, or `case300` with `--benchmark`.
-The default is `case30` with the original branch limits. The generator uses
-independent, unclipped Gaussian draws: gross bus demand has a 6% coefficient
-of variation around the benchmark load; renewable output has a 30% coefficient
-of variation. Six equally weighted sites have total mean output equal to 50%
-of nominal gross demand (94.6 MW on IEEE‑30). IEEE‑30 uses PowerSim bus indices
-7, 13, 18, 20, 23, and 29. Other grids use six reproducibly selected buses without
-conventional generators. Any fixed benchmark injections are retained separately.
-These siting and allocation choices adapt the paper's 37-producer setup.
+Choose `case14`, `case30`, `case57`, `case118`, `case162`, or `case300` with `--benchmark`.
+The default is `case30` with the original branch limits. All cases use independent,
+unclipped Gaussian draws: gross bus demand has a 6% coefficient of variation
+around the benchmark load; renewable output has a 30% coefficient of variation.
+Except for IEEE-162, six equally weighted sites default to a total mean output of
+50% of nominal gross demand (94.6 MW on IEEE‑30). IEEE‑30 uses PowerSim bus indices
+7, 13, 18, 20, 23, and 29. The other six-site cases use reproducibly selected
+buses without conventional generators. Fixed benchmark injections are retained separately.
 
-`--instances` counts scenario draws across `train` and `iid_test` (80/20, with
-test rounded up). Compressed records preserve all draws and any failed numerical
-references. `dataset.npz` contains only valid labels; it does not compute KKT
-sensitivities. Repeating the command in the same directory with the same
-benchmark, count, seed, and branch limits reuses the saved files after checking
-their hashes. Use a different directory to change those settings.
+`--instances` counts scenario draws across all splits. The six-site cases use
+`train` and `iid_test` (80/20, with test rounded up). Compressed records preserve
+all draws and any failed numerical references. `dataset.npz` contains only valid
+labels; it does not compute KKT sensitivities. Repeating the command with the
+same settings reuses the saved files after checking their hashes. Use a
+different directory to change those settings.
+
+## IEEE-162 cost comparison
+
+PowerSim bundles the [PGLib v23.07 IEEE-162-dtc case](https://github.com/power-grid-lib/pglib-opf/blob/v23.07/pglib_opf_case162_ieee_dtc.m)
+with [source attribution](../powersim/instance_generation/benchmarks/ieee162.LICENSE.md).
+The DC equivalent preserves the 162 source bus numbers, 12 generator bounds, and
+284 directed branch rows, including parallel branches. It folds transformer
+tap magnitudes into DC reactance. At the original ratings, all published angle
+limits are redundant; if ratings are increased, the equivalent retains those
+angle limits.
+
+IEEE-162 defaults to **15%** mean renewable output relative to positive gross
+load. Negative published demands are fixed injections. The paper's 37 producer
+placements are used, including independent draws at co-located producers. The
+attempted splits are approximately 70% train, 10% validation, and 20% test.
+Change the fraction with `--renewable-fraction`. The paper's 50% is an explicit
+experiment option; it produced very few feasible cases in preflight with the
+public data and limits. The 15% protocol is a paper-inspired adaptation.
+
+```sh
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1
+for profile in official quadratic; do
+  run="artifacts/ieee162-course-$profile"
+  powersim IEEE162 lda svm xgboost --instances 4096 --seed 2026 --workers 4 \
+    --cost-profile "$profile" --dataset "$run-data" --output "$run"
+  powersim khazaei-evaluate "$run-data" "$run/models/lda" "$run/models/svm" \
+    "$run/models/xgboost" --top-k 3 --dispatch > "$run/dispatch-k3.json"
+done
+```
+
+- **`official`** retains the published linear costs and labels dispatches
+  with a HiGHS LP, independently audited by pandapower DC power flow.
+- **`quadratic`** keeps each published linear coefficient \(b_g\) and sets
+  \(a_g = 0.01 b_g / (2 P_{g,\max})\) in \(a_g P_g^2 + b_g P_g\). This raises
+  marginal cost by 1% at \(P_{g,\max}\). Labels are solved independently by
+  pandapower's numerical DC-OPF.
+
+Using the same seed and attempt count yields matching scenario IDs and inputs
+across profiles. Join by scenario ID if either numerical solver omits a label.
+Each report measures cost gaps against that profile's own numerical objective.
+The optional `--dispatch` evaluation compares frequency ranking, LDA using only
+total net demand, and the trained classifiers at the same candidate budget. It
+reports exact matches, independently audited feasibility before any fallback,
+feasible-only objective gaps, and single-case median/p95 latency against a fresh
+numerical solve. Cached recovery setup is measured separately. Repeat with a
+different `--top-k` to evaluate another candidate budget.
+
+In the 4,096-draw study above, both profiles yielded valid references and
+binding branches on every draw. All paired active-set labels agreed. The test
+set contained 15 classes and 11 distinct signed branch patterns; the largest
+class held 403 of 820 cases. This isolates the effect of a 1% cost perturbation
+at 15% renewables on one scenario seed. It does not reproduce the paper's
+50%-renewable class distribution or accuracy/runtime results.
+
+| Ranking | Exact top-1 | Exact top-3 |
+| --- | ---: | ---: |
+| Training frequency | 403 / 820 | 762 / 820 |
+| Total-demand LDA | 404 / 820 | 762 / 820 |
+| Nodal LDA | 686 / 820 | 803 / 820 |
+| Nodal linear SVM | 730 / 820 | 805 / 820 |
+| Nodal XGBoost | 587 / 820 | 785 / 820 |
 
 ## Train, compare, and plot
 
@@ -161,11 +222,12 @@ figure = solution_figure(case.copy_network(), binding)
   the default training budget is 200 epochs. `xgboost` uses histogram-based
   gradient boosting and defaults to the top 71 classes. Where training
   settings are unspecified in the paper, these are implementation choices.
-- **Recovery:** for each candidate, solve the equality-constrained quadratic
-  problem using a cached affine KKT map. The map retains offsets from linear
+- **Recovery:** for each candidate, use a cached affine map from its binding
+  equalities or KKT system. The map retains offsets from linear
   costs, generator bounds, and fixed shunt/phase-shift terms. Candidates must
   satisfy all original bounds, including those absent from the predicted set.
   Choose the least-cost feasible candidate, then run PowerSim's independent
-  DC power-flow audit. Recovery requires strictly convex generator costs and
-  a supported single-slack DC network. If no predicted candidate is feasible,
-  the solver returns a failure. A feasible prediction can still be suboptimal.
+  DC power-flow audit. Recovery supports convex costs (including linear) on a
+  single-slack DC network. If the equalities and objective do not determine a
+  unique recovery, skip that candidate. If none passes, the solver returns a
+  failure. A feasible prediction can still be suboptimal.
