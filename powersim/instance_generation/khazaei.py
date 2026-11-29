@@ -10,8 +10,8 @@ from ..core.artifacts import artifact_hash, read_json, write_json_atomic
 from ..core.config import SimulationConfig
 from ..core.dc import dc_relation
 from ..core.workers import ordered_pool, validate_workers
-from .data import (_dataset_manifest, _init_reference_worker, _solve_scenario,
-                   _write_dataset_arrays, _write_split, split_record_file)
+from .data import (_dataset_manifest, _write_dataset_arrays, init_reference_worker,
+                   solve_scenario, split_record_file, write_scenario_split)
 from .ieee162_case import QUADRATIC_MARGINAL_PREMIUM, apply_quadratic_costs
 from .network import build_dispatch_inputs, digest, make_case, nodal_power, ordered_buses
 
@@ -167,12 +167,12 @@ def generate_khazaei_dataset(directory, *, benchmark="case30", instances=DEFAULT
     streams = np.random.SeedSequence(seed).spawn(len(splits))
     arrays = {}
     worker_args = (simulation, net) if cost_profile == "quadratic" else (simulation,)
-    with ordered_pool(workers, _init_reference_worker, worker_args) as map_cases:
+    with ordered_pool(workers, init_reference_worker, worker_args) as map_cases:
         for split, count, stream in zip(splits, counts, streams, strict=True):
             records = _scenarios(benchmark, seed, split, count, stream, nominal, fixed, sites, mean_renewable_mw)
-            stats = _write_split(directory, split, map_cases(_solve_scenario, records), arrays, inputs["generators"],
-                                 relation, compute_sensitivities=False, record_format=RECORD_FORMAT,
-                                 require_valid_train=False)
+            stats = write_scenario_split(directory, split, map_cases(solve_scenario, records), arrays,
+                                         inputs["generators"], relation, compute_sensitivities=False,
+                                         record_format=RECORD_FORMAT, require_valid_train=False)
             manifest["splits"][split] = {**stats, "seed_spawn_key": stream.spawn_key}
     manifest["normalization_fit_split"] = "train" if len(arrays["train_x"]) else None
     _write_dataset_arrays(directory, arrays, net, relation)

@@ -86,13 +86,13 @@ def test_attack_references_are_resolved_at_new_inputs_and_fixed_targets_separate
     before = artifact_hash(model)
     import powersim.research.attacks as module
     called = []
-    original = module._solve_scenario
+    original = module.solve_scenario
 
     def record(record):
         called.append(record["net_load_mw"])
         return original(record)
 
-    monkeypatch.setattr(module, "_solve_scenario", record)
+    monkeypatch.setattr(module, "solve_scenario", record)
     report = generate_fgsm_dataset(dataset, model, tmp_path/"attack", epsilon_mw=1.)
     assert report["original_scenarios"] == len(called) == 3
     manifest, attacked = load_dataset(tmp_path/"attack")

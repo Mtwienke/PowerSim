@@ -8,20 +8,19 @@ from pathlib import Path
 import platform
 import shutil
 import signal
-import subprocess
 import tarfile
 
 import numpy as np
 from pandapower.pypower.idx_brch import RATE_A
 from scipy.optimize import linprog
 
-from ..core.artifacts import artifact_hash, package_versions, utc_timestamp, write_json, write_json_atomic
+from ..core.artifacts import artifact_hash, git_output, package_versions, utc_timestamp, write_json, write_json_atomic
 from ..core.config import SimulationConfig
 from ..core.dc import dc_relation
 from ..core.solve import solve_reference
 from ..core.workers import ordered_pool, validate_workers
-from ..instance_generation.data import (DatasetConfig, RenewableConfig, _init_reference_worker, _scenarios,
-                                        _solve_scenario, scenario_design, valid_label)
+from ..instance_generation.data import (DatasetConfig, RenewableConfig, init_reference_worker,
+                                        renewable_scenarios, scenario_design, solve_scenario, valid_label)
 from ..instance_generation.network import build_dispatch_inputs, make_case, nodal_loads
 from .reproduction import (METHODS, StageRunner, SuiteConfig, _configuration_file,
                            _summarize, decoder_configuration, suite_plan, training_configuration, verify_suite)
@@ -159,11 +158,11 @@ def preflight(output, config_file, workers):
     gross, fixed, sites, _, design = scenario_design(config, net, inputs)
     generators = inputs["generators"]
     splits = {}
-    with ordered_pool(workers, _init_reference_worker, (config.simulation,)) as map_cases:
+    with ordered_pool(workers, init_reference_worker, (config.simulation,)) as map_cases:
         for (split, count, rate), stream, (capacity, _) in design:
-            attempts = _scenarios(config, split, count, rate, stream, gross, sites, capacity, fixed)
+            attempts = renewable_scenarios(config, split, count, rate, stream, gross, sites, capacity, fixed)
             outcomes = []
-            for row, solve in map_cases(_solve_scenario, attempts):
+            for row, solve in map_cases(solve_scenario, attempts):
                 outcomes.append({
                     "scenario_id": row["scenario_id"], "attempt": row["number"],
                     "status": solve.status, "converged": solve.converged,
@@ -186,10 +185,9 @@ def preflight(output, config_file, workers):
 def _snapshot(root):
     """Freeze current working bytes; do not require or create a Git commit."""
     repo = Path(__file__).resolve().parents[2]
-    revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip()
-    dirty = bool(subprocess.check_output(["git", "status", "--porcelain"], cwd=repo))
-    files = subprocess.check_output(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
-                                    cwd=repo).decode().split("\0")
+    revision = git_output(repo, "rev-parse", "HEAD").decode().strip()
+    dirty = bool(git_output(repo, "status", "--porcelain"))
+    files = git_output(repo, "ls-files", "-z", "--cached", "--others", "--exclude-standard").decode().split("\0")
     archive, source = root/"source.tar", root/"source"
     with tarfile.open(archive, "x") as tar:
         for filename in sorted(set(files)):

@@ -14,7 +14,7 @@ from ..core.artifacts import artifact_hash, package_versions, write_json
 from ..core.config import SimulationConfig
 from ..core.dc import DCRelation
 from ..core.workers import ordered_pool, validate_workers
-from ..instance_generation.data import _init_reference_worker, _solve_scenario, _write_split, load_dataset
+from ..instance_generation.data import init_reference_worker, load_dataset, solve_scenario, write_scenario_split
 from ..instance_generation.network import digest
 from ..output_generation.metrics import accuracy
 from ..solvers.gao_double_neural.ml import TrainConfig, dataset_identity, load_model, supervised_loss, tensor
@@ -91,8 +91,8 @@ def generate_fgsm_dataset(dataset, model_path, output, *, split="iid_test", epsi
     simulation = SimulationConfig(**manifest["configuration"]["simulation"])
     # Reuse the independently validated reference-label writer; old y is not
     # passed to it and cannot silently become a physical label at new x.
-    with ordered_pool(workers, _init_reference_worker, (simulation,)) as map_cases:
-        stats = _write_split(output, attack_split, map_cases(_solve_scenario, records), attack_arrays, gens, relation,
+    with ordered_pool(workers, init_reference_worker, (simulation,)) as map_cases:
+        stats = write_scenario_split(output, attack_split, map_cases(solve_scenario, records), attack_arrays, gens, relation,
                                compute_sensitivities=not manifest["configuration"].get("training_sensitivities_only", False),
                                record_format=manifest.get("record_format", "jsonl"))
     stats.update(seed_spawn_key=(), nameplate_penetration=manifest["splits"][split]["nameplate_penetration"])

@@ -5,6 +5,8 @@ from importlib.metadata import PackageNotFoundError, version
 import json
 from pathlib import Path
 import platform
+from shutil import which
+import subprocess
 
 
 def artifact_hash(path):
@@ -39,3 +41,11 @@ def write_json_atomic(path, value):
 
 def utc_timestamp():
     return datetime.now(timezone.utc).isoformat()
+
+
+def git_output(repository: Path, *arguments: str) -> bytes:
+    """Read bounded Git metadata or a source archive without launching a shell."""
+    executable = which("git")
+    if executable is None:
+        raise FileNotFoundError("Git is required for source provenance")
+    return subprocess.check_output([executable, *arguments], cwd=repository, timeout=120)

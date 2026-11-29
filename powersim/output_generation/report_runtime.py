@@ -16,8 +16,11 @@ from .report_metrics import accuracy_summary, speedup
 def environment():
     cpu = platform.processor()
     if platform.system() == "Darwin":
-        cpu = subprocess.run(["sysctl", "-n", "machdep.cpu.brand_string"], capture_output=True,
-                             text=True, check=False).stdout.strip() or cpu
+        try:
+            cpu = subprocess.run(["/usr/sbin/sysctl", "-n", "machdep.cpu.brand_string"], capture_output=True,
+                                 text=True, check=True, timeout=5).stdout.strip() or cpu
+        except (OSError, subprocess.SubprocessError):
+            cpu = cpu or "unknown"
     versions = package_versions()
     try:
         versions["matplotlib"] = version("matplotlib")
@@ -42,7 +45,7 @@ def elapsed_rows(function, x):
     return perf_counter()-start, values, np.asarray(times)
 
 
-def _row(common, component, n, wall, *, latencies=None, batch_size=1, **details):
+def timing_row(common, component, n, wall, *, latencies=None, batch_size=1, **details):
     return {
         **common, "component": component, "samples": n, "total_seconds": wall, "batch_size": batch_size,
         "mean_seconds_per_sample": wall/n,
@@ -150,5 +153,5 @@ def benchmark(entry, dataset, labels, physics, *, repeats=3, limit=2000):
                 if name in ("neural_single", "neural_batch", "hybrid", "neural_including_load", "hybrid_including_load"):
                     numerator = numerical_seconds + (load_seconds if name.endswith("_including_load") else 0)
                     extra["speedup_vs_numerical"] = speedup(numerator, seconds, workload, workload)
-                result.append(_row(common, name, len(x), seconds, latencies=latencies, batch_size=batch, **extra))
+                result.append(timing_row(common, name, len(x), seconds, latencies=latencies, batch_size=batch, **extra))
     return result

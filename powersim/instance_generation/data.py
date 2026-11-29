@@ -124,7 +124,8 @@ def solar_capacity_factor(irradiance_wm2, config: RenewableConfig):
 _reference_worker = local()
 
 
-def _init_reference_worker(config, net=None):
+def init_reference_worker(config, net=None):
+    """Prepare the numerical reference once per scenario worker."""
     from ..solvers.numerical.linear import linear_reference_solver
 
     writer = NodalLoadWriter(make_case(config) if net is None else net)
@@ -132,7 +133,8 @@ def _init_reference_worker(config, net=None):
     _reference_worker.state = writer, config, solver
 
 
-def _solve_scenario(record):
+def solve_scenario(record):
+    """Solve one scenario using the worker's prepared reference."""
     writer, config, solver = _reference_worker.state
     writer.apply(record["net_load_mw"])
     if solver is not None:
@@ -154,7 +156,7 @@ def installed_capacity(config, rate, nominal_demand_mw, conventional_pmax_mw, ex
     return capacity, actual_rate
 
 
-def _scenarios(config, split, count, rate, stream, nominal, sites, capacity_mw=None, fixed_mw=0.):
+def renewable_scenarios(config, split, count, rate, stream, nominal, sites, capacity_mw=None, fixed_mw=0.):
     """Generate in the parent, so process count cannot change any RNG stream."""
     rng = np.random.default_rng(stream)
     renewable_config = config.renewable
@@ -192,7 +194,7 @@ def _valid_results(scenarios, map_cases, target, cap, gens, relation):
         block = list(islice(source, min(128, target-accepted, cap-attempted)))
         if not block:
             break
-        for record, result in map_cases(_solve_scenario, block):
+        for record, result in map_cases(solve_scenario, block):
             attempted += 1
             accepted += int(valid_label(result, gens, relation.branch_ids))
             yield record, result
@@ -274,16 +276,16 @@ def generate_dataset(directory, config: DatasetConfig | None = None, *, workers=
         "sampling_note": "Attempt failures remain in JSONL. Valid-sample collection is conditional on successful reference solves, not a proof of infeasibility.",
     }
     arrays = {}
-    with ordered_pool(workers, _init_reference_worker, (config.simulation,)) as map_cases:
+    with ordered_pool(workers, init_reference_worker, (config.simulation,)) as map_cases:
         for (split, count, rate), stream, (capacity, actual) in design:
             cap = count if config.sampling_policy == "attempts" else count*config.max_attempt_factor
-            scenarios = _scenarios(config, split, cap, rate, stream, nominal, sites, capacity, fixed_mw)
-            results = (map_cases(_solve_scenario, scenarios) if config.sampling_policy == "attempts" else
+            scenarios = renewable_scenarios(config, split, cap, rate, stream, nominal, sites, capacity, fixed_mw)
+            results = (map_cases(solve_scenario, scenarios) if config.sampling_policy == "attempts" else
                        _valid_results(scenarios, map_cases, count, cap, gens, relation))
             try:
-                stats = _write_split(directory, split, results, arrays, gens, relation,
-                                       compute_sensitivities=(split == "train" or not config.training_sensitivities_only),
-                                       record_format=config.record_format)
+                stats = write_scenario_split(directory, split, results, arrays, gens, relation,
+                                             compute_sensitivities=(split == "train" or not config.training_sensitivities_only),
+                                             record_format=config.record_format)
             except ValueError as exc:
                 write_json(directory / "generation_error.json", {"split": split, "diagnostic": str(exc),
                            "sampling_policy": config.sampling_policy, "attempt_cap": cap})
@@ -374,8 +376,9 @@ def load_dataset_instance(directory, split="iid_test", sample=0) -> OPFInstance:
     return OPFInstance(net, config)
 
 
-def _write_split(directory, split, results, arrays, gens, relation, *,
-                 compute_sensitivities=True, record_format="jsonl", require_valid_train=True):
+def write_scenario_split(directory, split, results, arrays, gens, relation, *,
+                         compute_sensitivities=True, record_format="jsonl", require_valid_train=True):
+    """Save all attempts and append aligned arrays for valid references."""
     x, y, lower, upper, active, flows, objectives, jacobians, jvalid, sample_ids = ([] for _ in range(10))
     failures = []
     attempted = 0

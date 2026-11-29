@@ -45,13 +45,18 @@ def _solver_callable(value):
     return solver
 
 
-def main(argv=None):
-    argv = list(sys.argv[1:] if argv is None else argv)
-    if argv and (argv[0].upper() in KHAZAEI_BASES or argv[0].lower().startswith(("ieee", "case"))):
-        argv.insert(0, "run")
+def _parser():
     parser = argparse.ArgumentParser(prog="powersim", epilog="Shortcut: powersim IEEE30 lda svm xgboost")
     commands = parser.add_subparsers(dest="command", required=True)
+    _add_data_commands(commands)
+    _add_training_commands(commands)
+    _add_prediction_commands(commands)
+    return parser
+
+
+def _add_data_commands(commands):
     run = commands.add_parser("run", help="Generate, train, evaluate, and save a base/solver comparison")
+    run.set_defaults(handler=_run_data_command, error_parser=run)
     run.add_argument("base", help=f"Choose from: {', '.join(KHAZAEI_BASES)}")
     run.add_argument("solvers", metavar="solver", nargs="+", choices=FIT_CLASSIFIERS,
                      help=f"One or more of: {', '.join(FIT_CLASSIFIERS)}")
@@ -66,6 +71,7 @@ def main(argv=None):
     run.add_argument("--top-k", type=int, default=15)
     run.add_argument("--sample", type=int, help="Original held-out attempt number (default: first valid reference)")
     solve = commands.add_parser("reference", help="Solve and validate numerical OPF")
+    solve.set_defaults(handler=_run_data_command)
     solve.add_argument("--physics", choices=["dc", "ac"], help="Physics for a bundled case (default: dc)")
     solve.add_argument("--benchmark", choices=BENCHMARKS, help="Bundled case (default: case30)")
     solve.add_argument("--branch-limit-scale", type=float, help="Branch limit multiplier (default: 1)")
@@ -75,6 +81,7 @@ def main(argv=None):
     solve.add_argument("--split", help="Saved split (default: iid_test)")
     solve.add_argument("--sample", type=int, help="Original zero-based attempt number (default: 0)")
     data = commands.add_parser("dataset", help="Generate seeded DC-OPF labels")
+    data.set_defaults(handler=_run_data_command)
     data.add_argument("directory")
     data.add_argument("--preset", choices=["smoke", "paper"], default="smoke")
     data.add_argument("--seed", type=int, default=2026)
@@ -83,6 +90,7 @@ def main(argv=None):
     data.add_argument("--workers", type=int, default=1, help="Independent OPF processes (default: 1)")
     data.add_argument("--config", help="JSON DatasetConfig overrides, including renewable conversion parameters")
     active_data = commands.add_parser("khazaei-dataset", help="Generate or reuse Gaussian IEEE DC-OPF scenarios")
+    active_data.set_defaults(handler=_run_data_command)
     active_data.add_argument("directory", type=Path)
     active_data.add_argument("--benchmark", choices=KHAZAEI_BENCHMARKS, default="case30")
     active_data.add_argument("--instances", type=int, default=DEFAULT_INSTANCES,
@@ -92,7 +100,11 @@ def main(argv=None):
     active_data.add_argument("--renewable-fraction", type=float, help="Mean renewable output / nominal gross demand")
     active_data.add_argument("--cost-profile", choices=COST_PROFILES, help="IEEE162 cost profile (default: official)")
     active_data.add_argument("--workers", type=int, default=1, help="Independent OPF processes (default: 1)")
+
+
+def _add_training_commands(commands):
     train = commands.add_parser("train", help="Train baseline or configurable physics-guided DC network")
+    train.set_defaults(handler=_run_training_command)
     train.add_argument("dataset")
     train.add_argument("output")
     train.add_argument("--method", choices=["baseline", "physics-guided", "M1", "M2", "M3-example", "M4", "M5"], default="baseline")
@@ -107,6 +119,7 @@ def main(argv=None):
     train.add_argument("--loss-weights", help='JSON overrides, e.g. \'{"L1":0,"L5":0.1}\'')
     train.add_argument("--config", help="JSON TrainConfig overrides (learning rate, perturbation, etc.)")
     decoder = commands.add_parser("decoder", help="Train frozen-network decoder and calibrate on validation only")
+    decoder.set_defaults(handler=_run_training_command)
     decoder.add_argument("dataset")
     decoder.add_argument("model")
     decoder.add_argument("output")
@@ -120,6 +133,7 @@ def main(argv=None):
     decoder.add_argument("--seed", type=int, default=2026)
     decoder.add_argument("--config", help="JSON decoder overrides, including activation, feature layer and optimizer numerics")
     calibration = commands.add_parser("calibrate", help="Recalibrate a decoder threshold on validation only")
+    calibration.set_defaults(handler=_run_calibration)
     calibration.add_argument("dataset")
     calibration.add_argument("model")
     calibration.add_argument("decoder")
@@ -128,6 +142,7 @@ def main(argv=None):
     calibration.add_argument("--error-units", choices=["normalized", "mw2", "mae_mw", "rmse_mw", "l1_mw", "linf_mw"])
     calibration.add_argument("--threshold", type=float, help="Explicit fixed threshold instead of a validation quantile")
     pilot = commands.add_parser("pilot", help="Shared-M1, warm-started Gao training pilot on an existing DC dataset")
+    pilot.set_defaults(handler=_run_training_command)
     pilot.add_argument("dataset")
     pilot.add_argument("output")
     pilot.add_argument("--pretrain-epochs", type=int, default=1000)
@@ -143,6 +158,7 @@ def main(argv=None):
     execution.add_argument("--plan", action="store_true", help="Validate and print the plan without writing or training")
     execution.add_argument("--resume", action="store_true", help="Verify and reuse completed stages; preserve interrupted attempts")
     evaluation = commands.add_parser("evaluate", help="Evaluate raw learned and optional decoder/OPF hybrid")
+    evaluation.set_defaults(handler=_run_training_command)
     evaluation.add_argument("dataset")
     evaluation.add_argument("model")
     evaluation.add_argument("output")
@@ -151,7 +167,11 @@ def main(argv=None):
     evaluation.add_argument("--workers", type=int, default=1, help="Independent scenario processes (default: 1)")
     evaluation.add_argument("--prediction-format", choices=["jsonl", "jsonl.gz"], default="jsonl")
     evaluation.add_argument("--decoder-norm-sensitivity", action="store_true")
+
+
+def _add_prediction_commands(commands):
     active_train = commands.add_parser("khazaei-train", help="Train a DC-OPF active-set classifier")
+    active_train.set_defaults(handler=_run_active_set_command)
     active_train.add_argument("dataset", type=Path)
     active_train.add_argument("output", type=Path)
     active_train.add_argument("--algorithm", choices=FIT_CLASSIFIERS, default="lda")
@@ -159,6 +179,7 @@ def main(argv=None):
     active_train.add_argument("--seed", type=int, default=2026)
     active_train.add_argument("--epochs", type=int, default=DEFAULT_EPOCHS, help="Maximum epochs for the neural classifier")
     active_evaluate = commands.add_parser("khazaei-evaluate", help="Compare held-out top-k accuracy of one or more classifiers")
+    active_evaluate.set_defaults(handler=_run_active_set_command, error_parser=active_evaluate)
     active_evaluate.add_argument("dataset", type=Path)
     active_evaluate.add_argument("model", type=Path, nargs="+",
                                  help="Model files or training directories (relative to cwd or the dataset)")
@@ -167,6 +188,7 @@ def main(argv=None):
     active_evaluate.add_argument("--dispatch", action="store_true",
                                  help="Audit dispatch and compare cost, dispatch calculation time and latency at the requested k")
     active_predict = commands.add_parser("khazaei-predict", help="Predict active sets and optionally recover DC dispatch")
+    active_predict.set_defaults(handler=_run_active_set_command, error_parser=active_predict)
     active_predict.add_argument("dataset", type=Path)
     active_predict.add_argument("model", type=Path,
                                 help="Model file or training directory (relative to cwd or the dataset)")
@@ -175,6 +197,7 @@ def main(argv=None):
     active_predict.add_argument("--top-k", type=int, default=15)
     active_predict.add_argument("--active-only", action="store_true", help="Skip dispatch recovery and power flow")
     view = commands.add_parser("plot-solution", help="Export a dispatch or active constraints as standalone HTML")
+    view.set_defaults(handler=_plot_solution)
     view.add_argument("output", type=Path)
     view.add_argument("--benchmark", choices=BENCHMARKS, default="case30")
     view.add_argument("--physics", choices=["dc", "ac"], default="dc")
@@ -184,12 +207,15 @@ def main(argv=None):
     view.add_argument("--sample", type=int, default=0, help="Original zero-based attempt number (not filtered row)")
     view.add_argument("--active-set", type=Path, help="Plot binding asset IDs from JSON without solving")
     infer = commands.add_parser("infer", help="Online DC hybrid prediction; rejected cases logged separately")
+    infer.set_defaults(handler=_infer)
     infer.add_argument("dataset", help="Source manifest/configuration (not held-out inputs)")
     infer.add_argument("model")
     infer.add_argument("decoder")
     infer.add_argument("input", help="JSON file containing the ordered net_load_mw array")
     infer.add_argument("--production-log", required=True)
-    args = parser.parse_args(argv)
+
+
+def _run_data_command(args, parser):
     if args.command == "run":
         from .research.active_set_run import run_comparison
 
@@ -201,7 +227,7 @@ def main(argv=None):
                 progress=lambda message: print(message, file=sys.stderr, flush=True),
             )
         except (OSError, ValueError) as exc:
-            run.error(str(exc))
+            parser.error(str(exc))
         print(f"{'Reused' if reused else 'Saved'} report: {output / 'report.html'}")
         print(f"Streamlit: streamlit run app.py -- --run {shlex.quote(str(output))}")
         return 0
@@ -246,6 +272,8 @@ def main(argv=None):
         print(json.dumps({split: {key: stats[key] for key in ("requested", "valid", "samples_with_active_branch")}
                           for split, stats in manifest["splits"].items()}, indent=2))
         return 0
+
+def _run_training_command(args, _parser):
     if args.command == "train":
         from .solvers.gao_double_neural.ml import METHOD_WEIGHTS, TrainConfig, train_model
         weights = dict(METHOD_WEIGHTS[args.method])
@@ -288,6 +316,8 @@ def main(argv=None):
                                  decoder_norm_sensitivity=args.decoder_norm_sensitivity)
         print(json.dumps(report, indent=2))
         return 0
+
+def _run_active_set_command(args, parser):
     if args.command == "khazaei-train":
         from .research.khazaei import train_classifier
 
@@ -308,7 +338,7 @@ def main(argv=None):
                 report = compare_classifiers(args.dataset, args.model, split=args.split, top_k=args.top_k,
                                              dispatch=args.dispatch)
         except (FileNotFoundError, ValueError) as exc:
-            active_evaluate.error(str(exc))
+            parser.error(str(exc))
         print(json.dumps(report, indent=2, allow_nan=False))
         return 0
     if args.command == "khazaei-predict":
@@ -317,11 +347,12 @@ def main(argv=None):
         try:
             classifier = load_classifier(args.model, dataset=args.dataset)
         except (FileNotFoundError, ValueError) as exc:
-            active_predict.error(str(exc))
+            parser.error(str(exc))
         instance = load_dataset_instance(args.dataset, args.split, args.sample)
         candidates = classifier.predict(instance, top_k=args.top_k)
+        status = "ok"
         output = {
-            "status": "ok", "physics_mode": "dc", "model_id": classifier.model_id, "bus_ids": classifier.bus_ids,
+            "physics_mode": "dc", "model_id": classifier.model_id, "bus_ids": classifier.bus_ids,
             "active_set": candidates[0].to_dict(), "candidates": [candidate.to_dict() for candidate in candidates],
         }
         if not args.active_only:
@@ -329,65 +360,86 @@ def main(argv=None):
 
             solver = KhazaeiSolver(classifier, instance, top_k=args.top_k)
             result = solve_reference(instance, solver=lambda case: solver.recovery.dispatch(case.net_load_mw, candidates))
-            output.update(status=result.status, dispatch=result.to_dict())
-        print(json.dumps(output, indent=2, allow_nan=False))
-        return 0 if output["status"] == "ok" else 1
-    if args.command == "plot-solution":
-        from .output_generation.solution_view import dataset_solution, solution_figure
-        if args.output.exists():
-            parser.error(f"Output already exists: {args.output}")
-        if args.dataset:
-            net, result, demand, renewables = dataset_solution(args.dataset, args.split, args.sample)
-            label = f"{net.name or 'Saved reference'} · {args.split}, attempt {args.sample}"
-        else:
-            config = SimulationConfig(args.physics, args.benchmark, branch_limit_scale=args.branch_limit_scale)
-            net = make_case(config)
-            result = {} if args.active_set else solve_reference(net, config).to_dict()
-            demand = renewables = label = None
-        if args.active_set:
-            payload = json.loads(args.active_set.read_text())
-            if not isinstance(payload, dict):
-                parser.error("--active-set expects a JSON object of binding asset IDs")
-            result = payload if "active_set" in payload else {"active_set": payload}
-            if result["active_set"] is None:
-                parser.error("No active set in the supplied result")
-        figure = solution_figure(net, result, demand=demand, renewables=renewables, label=label)
-        with args.output.open("x", encoding="utf-8") as output:
-            figure.write_html(output, include_plotlyjs=True)
-        status = "ok" if args.active_set else result["status"]
-        print(f"{status}: {args.output}")
+            status = result.status
+            output["dispatch"] = result.to_dict()
+        print(json.dumps({"status": status, **output}, indent=2, allow_nan=False))
         return 0 if status == "ok" else 1
-    if args.command == "calibrate":
-        from .solvers.gao_double_neural.ml import recalibrate_decoder
-        report = recalibrate_decoder(args.dataset, args.model, args.decoder, args.output,
-                                      quantile=args.quantile, units=args.error_units, threshold=args.threshold)
-        print(json.dumps(report, indent=2))
-        return 0
-    if args.command == "infer":
-        from dataclasses import asdict
-        from .instance_generation.data import load_dataset
-        from .instance_generation.network import apply_nodal_loads
-        from .solvers.gao_double_neural.hybrid import HybridPredictor
-        from .solvers.gao_double_neural.ml import load_decoder, load_model
-        manifest, _ = load_dataset(args.dataset)
-        if Path(args.production_log).resolve().is_relative_to(Path(args.dataset).resolve()):
-            raise ValueError("Production rejection log must be separate from dataset/held-out artifacts")
-        model, checkpoint = load_model(args.model)
-        if checkpoint["model_id"] != manifest["model_id"]:
-            raise ValueError("Model/configuration mismatch")
-        if manifest["configuration"]["simulation"]["physics_mode"] != "dc":
-            raise ValueError("DC-trained inference cannot be used as an AC method")
-        decoder, meta = load_decoder(args.decoder, args.model, model)
-        values = json.loads(Path(args.input).read_text())
-        def fallback():
-            config = SimulationConfig(**manifest["configuration"]["simulation"])
-            net = make_case(config)
-            apply_nodal_loads(net, values)
-            return solve_reference(net, config)
-        result = HybridPredictor(model, decoder, meta, manifest["generator_ids"]).predict(
-            values, fallback, production_log=args.production_log)
-        print(json.dumps(asdict(result), indent=2, allow_nan=False))
-        return 1 if result.status == "failed" else 0
+
+
+def _plot_solution(args, parser):
+    from .output_generation.solution_view import dataset_solution, solution_figure
+
+    if args.output.exists():
+        parser.error(f"Output already exists: {args.output}")
+    if args.dataset:
+        net, result, demand, renewables = dataset_solution(args.dataset, args.split, args.sample)
+        label = f"{net.name or 'Saved reference'} · {args.split}, attempt {args.sample}"
+    else:
+        config = SimulationConfig(args.physics, args.benchmark, branch_limit_scale=args.branch_limit_scale)
+        net = make_case(config)
+        result = {} if args.active_set else solve_reference(net, config).to_dict()
+        demand = renewables = label = None
+    if args.active_set:
+        payload = json.loads(args.active_set.read_text())
+        if not isinstance(payload, dict):
+            parser.error("--active-set expects a JSON object of binding asset IDs")
+        result = payload if "active_set" in payload else {"active_set": payload}
+        if result["active_set"] is None:
+            parser.error("No active set in the supplied result")
+    figure = solution_figure(net, result, demand=demand, renewables=renewables, label=label)
+    with args.output.open("x", encoding="utf-8") as output:
+        figure.write_html(output, include_plotlyjs=True)
+    status = "ok" if args.active_set else result["status"]
+    print(f"{status}: {args.output}")
+    return 0 if status == "ok" else 1
+
+
+def _run_calibration(args, _parser):
+    from .solvers.gao_double_neural.ml import recalibrate_decoder
+
+    report = recalibrate_decoder(args.dataset, args.model, args.decoder, args.output,
+                                 quantile=args.quantile, units=args.error_units, threshold=args.threshold)
+    print(json.dumps(report, indent=2))
+    return 0
+
+
+def _infer(args, _parser):
+    from dataclasses import asdict
+    from .instance_generation.data import load_dataset
+    from .instance_generation.network import apply_nodal_loads
+    from .solvers.gao_double_neural.hybrid import HybridPredictor
+    from .solvers.gao_double_neural.ml import load_decoder, load_model
+
+    manifest, _ = load_dataset(args.dataset)
+    if Path(args.production_log).resolve().is_relative_to(Path(args.dataset).resolve()):
+        raise ValueError("Production rejection log must be separate from dataset/held-out artifacts")
+    model, checkpoint = load_model(args.model)
+    if checkpoint["model_id"] != manifest["model_id"]:
+        raise ValueError("Model/configuration mismatch")
+    if manifest["configuration"]["simulation"]["physics_mode"] != "dc":
+        raise ValueError("DC-trained inference cannot be used as an AC method")
+    decoder, meta = load_decoder(args.decoder, args.model, model)
+    values = json.loads(Path(args.input).read_text())
+
+    def fallback():
+        config = SimulationConfig(**manifest["configuration"]["simulation"])
+        net = make_case(config)
+        apply_nodal_loads(net, values)
+        return solve_reference(net, config)
+
+    result = HybridPredictor(model, decoder, meta, manifest["generator_ids"]).predict(
+        values, fallback, production_log=args.production_log)
+    print(json.dumps(asdict(result), indent=2, allow_nan=False))
+    return 1 if result.status == "failed" else 0
+
+
+def main(argv: list[str] | tuple[str, ...] | None = None) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and (argv[0].upper() in KHAZAEI_BASES or argv[0].lower().startswith(("ieee", "case"))):
+        argv.insert(0, "run")
+    parser = _parser()
+    args = parser.parse_args(argv)
+    return args.handler(args, getattr(args, "error_parser", parser))
 
 
 if __name__ == "__main__":

@@ -1,9 +1,11 @@
 """Matched, live DCOPF runtime benchmark for the final clean-suite audit."""
 import argparse
 from copy import deepcopy
+from dataclasses import dataclass
 import json
 import logging
 from pathlib import Path
+from threading import local
 from time import perf_counter
 
 import numpy as np
@@ -15,9 +17,23 @@ from ..core.solve import solve_reference
 from ..core.workers import ordered_pool, validate_workers
 from ..instance_generation.network import NodalLoadWriter, digest, network_fingerprint
 from ..output_generation.report_inputs import Inventory
-from ..output_generation.report_runtime import _row, environment
+from ..output_generation.report_runtime import environment, timing_row
 from ..solvers.gao_double_neural.hybrid import HybridPredictor
-from ..solvers.gao_double_neural.ml import load_decoder, load_model, reconstruction_errors, tensor
+from ..solvers.gao_double_neural.ml import Decoder, OPFNetwork, load_decoder, load_model, reconstruction_errors, tensor
+
+
+_timing_worker = local()
+
+
+@dataclass
+class _TimingWorker:
+    model: OPFNetwork
+    decoder: Decoder
+    error_units: str
+    gate: HybridPredictor
+    config: SimulationConfig
+    numerical: NodalLoadWriter
+    fallback: NodalLoadWriter
 
 
 def _init_worker(network_path, simulation, model_path, decoder_path, ids, x, model_id):
@@ -32,39 +48,38 @@ def _init_worker(network_path, simulation, model_path, decoder_path, ids, x, mod
         raise ValueError("Runtime model and reference network must match")
     decoder, meta = load_decoder(decoder_path, model_path, model)
     gate = HybridPredictor(model, decoder, meta, ids)
-    _TIMING.update(model=model, decoder=decoder, meta=meta, gate=gate, config=simulation,
-                   m0=NodalLoadWriter(net), fallback=NodalLoadWriter(deepcopy(net)))
+    _timing_worker.state = _TimingWorker(
+        model, decoder, meta["error_units"], gate, simulation,
+        NodalLoadWriter(net), NodalLoadWriter(deepcopy(net)),
+    )
     for name in ("numerical", "neural", "decoder", "hybrid"):
         _case((name, x))  # once per operation in every worker, excluded from timing
-
-
-_TIMING = {}
 
 
 def _case(task):
     import torch
 
     method, x = task
-    w = _TIMING
+    w = _timing_worker.state
 
     def solve(writer):
         writer.apply(x)
-        return solve_reference(writer.net, w["config"])
+        return solve_reference(writer.net, w.config)
 
     t = perf_counter()
     with torch.no_grad():
         if method == "numerical":
-            result = solve(w["m0"])
+            result = solve(w.numerical)
             success = result.status == "ok" and result.converged and result.metrics.get("feasible")
             calls, failure = 0, not success
         elif method == "neural":
-            w["model"](tensor(x[None]))[0].numpy()
+            w.model(tensor(x[None]))[0].numpy()
             calls = failure = 0
         elif method == "decoder":
-            float(reconstruction_errors(w["model"], w["decoder"], tensor(x[None]), w["meta"]["error_units"])[0])
+            float(reconstruction_errors(w.model, w.decoder, tensor(x[None]), w.error_units)[0])
             calls = failure = 0
         else:
-            decision = w["gate"].predict(x, lambda: solve(w["fallback"]))
+            decision = w.gate.predict(x, lambda: solve(w.fallback))
             calls, failure = not decision.accepted, decision.status == "failed"
     return perf_counter()-t, int(calls), int(failure)
 
@@ -113,9 +128,9 @@ def benchmark_suite(root, output, *, workers=4, repeats=2, limit=2000):
                     timings = list(mapper(_case, ((method, row) for row in workload_rows)))
                     wall = perf_counter()-start
                     elapsed, calls, failures = map(np.asarray, zip(*timings))
-                    records.append(_row({**common, "repeat": repeat}, method, len(x), wall, latencies=elapsed,
-                                        preprocessing_seconds=preprocess, end_to_end_seconds=wall+preprocess,
-                                        fallback_calls=int(calls.sum()), failed_outputs=int(failures.sum())))
+                    records.append(timing_row({**common, "repeat": repeat}, method, len(x), wall, latencies=elapsed,
+                                              preprocessing_seconds=preprocess, end_to_end_seconds=wall+preprocess,
+                                              fallback_calls=int(calls.sum()), failed_outputs=int(failures.sum())))
                 m0 = next(r for r in records if r["component"] == "numerical")["end_to_end_seconds"]
                 for record in records:
                     record["speedup_end_to_end"] = m0/record["end_to_end_seconds"]

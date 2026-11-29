@@ -14,7 +14,7 @@ import sys
 import tarfile
 import time
 
-from ..core.artifacts import artifact_hash, package_versions, utc_timestamp, write_json, write_json_atomic
+from ..core.artifacts import artifact_hash, git_output, package_versions, utc_timestamp, write_json, write_json_atomic
 from ..core.config import SimulationConfig
 from ..core.workers import THREAD_ENV, validate_workers
 from ..instance_generation.data import DatasetConfig
@@ -151,10 +151,10 @@ def _freeze(root):
     if source.exists() or archive.exists():
         raise ValueError("Incomplete source snapshot preserved; use a new run directory")
     repository = Path(__file__).resolve().parents[2]
-    if subprocess.check_output(["git", "status", "--porcelain"], cwd=repository, text=True).strip():
+    if git_output(repository, "status", "--porcelain").strip():
         raise ValueError("Commit project changes before freezing the suite")
-    revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repository, text=True).strip()
-    archive.write_bytes(subprocess.check_output(["git", "archive", revision], cwd=repository))
+    revision = git_output(repository, "rev-parse", "HEAD").decode().strip()
+    archive.write_bytes(git_output(repository, "archive", revision))
     source.mkdir()
     with tarfile.open(fileobj=io.BytesIO(archive.read_bytes())) as stream:
         stream.extractall(source, filter="data")
@@ -264,7 +264,7 @@ class StageRunner:
             os.killpg(self.child.pid, signal.SIGKILL)
             self.child.wait()
         except ProcessLookupError:
-            pass
+            self.child.poll()
         self.child = None
 
 
